@@ -1,0 +1,63 @@
+{
+  "id": "presto",
+  "name": "Presto",
+  "version": "1.0.0",
+  "summary": "Identify songs playing around you or on your Mac",
+  "description": "Presto brings song recognition to Droppy's notch, Dynamic Island, shelf, and Command Center.\n\nUse macOS's built-in Recognize Music shortcut out of the box with no API keys required (with album artwork and Apple Music links enriched via the iTunes Search API), or switch to direct Apple ShazamKit capture through your microphone or macOS system audio. See a live audio-driven waveform in the notch, browse your recent recognition history, copy matched tracks, and open them in Apple Music, Spotify, or YouTube Music.",
+  "category": "Media",
+  "kit": {
+    "abi": 1,
+    "minAPI": "1.25.0"
+  },
+  "minAppVersion": "16.2.0",
+  "minMacOS": "14.0",
+  "capabilities": [
+    "expanded-surface",
+    "hud",
+    "global-shortcuts",
+    "menu-bar",
+    "microphone",
+    "screen-capture",
+    "clipboard-write",
+    "network-client"
+  ],
+  "capabilityReasons": {
+    "expanded-surface": "Displays the interactive listening pill and matched track card in the notch.",
+    "hud": "Shows matched song notifications and copy confirmations when the notch pill is closed.",
+    "global-shortcuts": "Lets you start or stop song recognition from anywhere with a keyboard shortcut.",
+    "menu-bar": "Adds a quick-access tile for song recognition and your latest match in Command Center.",
+    "microphone": "Listens for ambient music and drives the live audio waveform while scanning.",
+    "screen-capture": "Captures internal macOS system audio playback while listening; no screen video is recorded or stored.",
+    "clipboard-write": "Copies matched \"Title - Artist\" text to your clipboard when you click Copy.",
+    "network-client": "Fetches album artwork and Apple Music links from the iTunes Search API, resolves direct YouTube Music track links when YouTube Music is selected, and matches signatures with Apple ShazamKit."
+  },
+  "surfaces": [
+    "shelf-widget",
+    "live-activity",
+    "expanded-surface",
+    "settings-pane",
+    "hud",
+    "menu-bar-extra"
+  ],
+  "icon": "Presto.icon",
+  "creator": {
+    "name": "Tixul",
+    "kind": "community",
+    "url": "https://github.com/tixtixtixtix",
+    "avatar": "Creator.png",
+    "gitlab": "d4niugly"
+  },
+  "source": {
+    "repository": "https://gitlab.com/droppyformac1/droplets/-/tree/main/droplets/presto",
+    "license": "MIT"
+  },
+  "keywords": [
+    "music",
+    "song",
+    "recognition",
+    "shazam",
+    "audio",
+    "identify",
+    "track"
+  ]
+}
