@@ -2,7 +2,6 @@
 //  YouTubeMusicLookup.swift
 //  Presto
 //
-//
 
 import Foundation
 
@@ -12,7 +11,7 @@ import Foundation
 /// Only invoked when YouTube Music is selected and `network-client` is granted.
 /// Returns the original song unchanged on any network or parsing error so
 /// callers cleanly fall back to a YouTube Music search URL.
-enum YouTubeMusicLookup: Sendable {
+struct YouTubeMusicLookup: SongMetadataEnricher {
     private struct SearchRequest: Encodable {
         struct Context: Encodable {
             struct Client: Encodable {
@@ -38,18 +37,19 @@ enum YouTubeMusicLookup: Sendable {
 
     /// InnerTube Songs-only filter token so top results stay focused on tracks.
     private static let songsFilterParams = "EgWKAQIIAWoKEAkQBRAKEAMQBA=="
+    private static let encoder = JSONEncoder()
 
     /// Populates `youtubeMusicURL` on `song` when missing.
+    func enrich(_ song: MatchedSong) async -> MatchedSong {
+        await Self.enrich(song)
+    }
+
     static func enrich(_ song: MatchedSong) async -> MatchedSong {
         guard song.youtubeMusicURL == nil else { return song }
 
-        let cleanTitle = song.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleanArtist = song.artist.trimmingCharacters(in: .whitespacesAndNewlines)
-        let hasArtist = !cleanArtist.isEmpty && cleanArtist != "Unknown artist"
-        let query = hasArtist ? "\(cleanTitle) \(cleanArtist)" : cleanTitle
-        guard !query.isEmpty else { return song }
-
-        guard let endpoint = URL(string: "https://music.youtube.com/youtubei/v1/search?prettyPrint=false") else {
+        let query = song.searchQuery
+        guard !query.isEmpty,
+              let endpoint = URL(string: "https://music.youtube.com/youtubei/v1/search?prettyPrint=false") else {
             return song
         }
 
@@ -74,7 +74,7 @@ enum YouTubeMusicLookup: Sendable {
         request.setValue("https://music.youtube.com/", forHTTPHeaderField: "Referer")
 
         do {
-            request.httpBody = try JSONEncoder().encode(payload)
+            request.httpBody = try encoder.encode(payload)
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse,
                   (200..<300).contains(http.statusCode) else {
@@ -90,18 +90,9 @@ enum YouTubeMusicLookup: Sendable {
                 return song
             }
 
-            return MatchedSong(
-                id: song.id,
-                title: song.title,
-                artist: song.artist,
-                artworkURL: song.artworkURL,
-                appleMusicURL: song.appleMusicURL,
-                youtubeMusicURL: watchURL,
-                webURL: song.webURL,
-                shazamID: song.shazamID,
-                genres: song.genres,
-                matchedAt: song.matchedAt
-            )
+            var updated = song
+            updated.youtubeMusicURL = watchURL
+            return updated
         } catch {
             return song
         }
@@ -109,18 +100,15 @@ enum YouTubeMusicLookup: Sendable {
 
     private static func bestMatch(for song: MatchedSong, in candidates: [Candidate]) -> Candidate? {
         guard !candidates.isEmpty else { return nil }
-        let normalizedTitle = song.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let normalizedArtist = song.artist.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let checkArtist = !normalizedArtist.isEmpty && normalizedArtist != "unknown artist"
+        let normalizedTitle = (song.title.trimmedNonEmpty ?? "").lowercased()
+        let normalizedArtist = song.normalizedArtist?.lowercased()
 
-        if let exact = candidates.first(where: { candidate in
+        return candidates.first { candidate in
             let titleMatches = candidate.title.lowercased().contains(normalizedTitle)
-            let artistMatches = !checkArtist || candidate.subtitle.lowercased().contains(normalizedArtist)
+            let artistMatches = normalizedArtist == nil
+                || candidate.subtitle.lowercased().contains(normalizedArtist!)
             return titleMatches && artistMatches
-        }) {
-            return exact
-        }
-        return candidates.first
+        } ?? candidates.first
     }
 
     private static func collectCandidates(from node: Any, into results: inout [Candidate], limit: Int) {
@@ -159,9 +147,11 @@ enum YouTubeMusicLookup: Sendable {
             return runs.compactMap { $0["text"] as? String }.joined()
         }
 
-        let title = columns.first ?? ""
-        let subtitle = columns.dropFirst().first ?? ""
-        return Candidate(videoID: videoID, title: title, subtitle: subtitle)
+        return Candidate(
+            videoID: videoID,
+            title: columns.first ?? "",
+            subtitle: columns.dropFirst().first ?? ""
+        )
     }
 
     private static func findWatchVideoID(in node: Any) -> String? {

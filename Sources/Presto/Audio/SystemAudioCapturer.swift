@@ -8,6 +8,7 @@ import AudioToolbox
 import CoreAudio
 import CoreMedia
 import Foundation
+import os
 @preconcurrency import ScreenCaptureKit
 
 /// Captures internal macOS audio playback for ShazamKit matching.
@@ -39,9 +40,12 @@ final class SystemAudioCapturer: @unchecked Sendable {
         }
     }
 
-    private let lock = NSLock()
-    private var coreAudioBackend: AnyObject?
-    private var screenCaptureBackend: ScreenCaptureAudioBackend?
+    private struct ActiveBackends: Sendable {
+        var coreAudio: (any Sendable)?
+        var screenCapture: ScreenCaptureAudioBackend?
+    }
+
+    private let backends = OSAllocatedUnfairLock(initialState: ActiveBackends())
 
     func start(onBuffer: @escaping BufferHandler) async throws {
         stop()
@@ -50,9 +54,7 @@ final class SystemAudioCapturer: @unchecked Sendable {
             let tapBackend = CoreAudioProcessTapBackend()
             do {
                 try tapBackend.start(onBuffer: onBuffer)
-                lock.withLock {
-                    self.coreAudioBackend = tapBackend
-                }
+                backends.withLock { $0.coreAudio = tapBackend }
                 return
             } catch {
                 tapBackend.stop()
@@ -65,9 +67,7 @@ final class SystemAudioCapturer: @unchecked Sendable {
         let scBackend = ScreenCaptureAudioBackend()
         do {
             try await scBackend.start(onBuffer: onBuffer)
-            lock.withLock {
-                self.screenCaptureBackend = scBackend
-            }
+            backends.withLock { $0.screenCapture = scBackend }
         } catch {
             scBackend.stop()
             throw error
@@ -75,17 +75,17 @@ final class SystemAudioCapturer: @unchecked Sendable {
     }
 
     func stop() {
-        lock.lock()
-        let currentCoreAudio = coreAudioBackend
-        let currentSC = screenCaptureBackend
-        coreAudioBackend = nil
-        screenCaptureBackend = nil
-        lock.unlock()
+        let removed = backends.withLock { state -> ActiveBackends in
+            let copy = state
+            state.coreAudio = nil
+            state.screenCapture = nil
+            return copy
+        }
 
-        if #available(macOS 14.2, *), let tap = currentCoreAudio as? CoreAudioProcessTapBackend {
+        if #available(macOS 14.2, *), let tap = removed.coreAudio as? CoreAudioProcessTapBackend {
             tap.stop()
         }
-        currentSC?.stop()
+        removed.screenCapture?.stop()
     }
 
     deinit {
@@ -97,16 +97,21 @@ final class SystemAudioCapturer: @unchecked Sendable {
 
 @available(macOS 14.2, *)
 private final class CoreAudioProcessTapBackend: @unchecked Sendable {
-    private let lock = NSLock()
+    private struct TapState {
+        var tapID: AudioObjectID = kAudioObjectUnknown
+        var aggregateDeviceID: AudioObjectID = kAudioObjectUnknown
+        var ioProcID: AudioDeviceIOProcID?
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: TapState())
     private let ioQueue = DispatchQueue(label: "app.getdroppy.droplet.presto.coreaudio-tap", qos: .userInitiated)
-    private var tapID: AudioObjectID = kAudioObjectUnknown
-    private var aggregateDeviceID: AudioObjectID = kAudioObjectUnknown
-    private var ioProcID: AudioDeviceIOProcID?
 
     func start(onBuffer: @escaping SystemAudioCapturer.BufferHandler) throws {
         stop()
 
-        let excludedProcesses = currentProcessAudioObjectID().map { [$0] } ?? []
+        let excludedProcesses = AudioObjectID
+            .translatePIDToProcessObject(ProcessInfo.processInfo.processIdentifier)
+            .map { [$0] } ?? []
         let tapDescription = CATapDescription(stereoGlobalTapButExcludeProcesses: excludedProcesses)
         let tapUUID = UUID()
         tapDescription.uuid = tapUUID
@@ -120,25 +125,13 @@ private final class CoreAudioProcessTapBackend: @unchecked Sendable {
             throw SystemAudioCapturer.CaptureError.coreAudioFailed(tapStatus)
         }
 
-        var asbd = AudioStreamBasicDescription()
-        var formatSize = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
-        var formatAddress = AudioObjectPropertyAddress(
-            mSelector: kAudioTapPropertyFormat,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        let formatStatus = AudioObjectGetPropertyData(
-            createdTapID,
-            &formatAddress,
-            0,
-            nil,
-            &formatSize,
-            &asbd
-        )
-        guard formatStatus == noErr,
-              let format = AVAudioFormat(streamDescription: &asbd),
-              format.sampleRate > 0,
-              format.channelCount > 0 else {
+        guard var asbd = createdTapID.propertyData(
+            kAudioTapPropertyFormat,
+            initial: AudioStreamBasicDescription()
+        ),
+        let format = AVAudioFormat(streamDescription: &asbd),
+        format.sampleRate > 0,
+        format.channelCount > 0 else {
             AudioHardwareDestroyProcessTap(createdTapID)
             throw SystemAudioCapturer.CaptureError.invalidAudioFormat
         }
@@ -169,6 +162,7 @@ private final class CoreAudioProcessTapBackend: @unchecked Sendable {
         }
 
         let bytesPerFrame = max(UInt32(1), asbd.mBytesPerFrame)
+        let bytesPerSample = max(UInt32(1), asbd.mBitsPerChannel / 8)
         let isInterleaved = format.isInterleaved
         var createdIOProcID: AudioDeviceIOProcID?
 
@@ -182,16 +176,10 @@ private final class CoreAudioProcessTapBackend: @unchecked Sendable {
             )
             guard let firstBuffer = bufferList.first, firstBuffer.mDataByteSize > 0 else { return }
 
-            let frameCount: AVAudioFrameCount
-            if isInterleaved {
-                frameCount = AVAudioFrameCount(firstBuffer.mDataByteSize / bytesPerFrame)
-            } else {
-                let bytesPerSample = max(UInt32(1), asbd.mBitsPerChannel / 8)
-                frameCount = AVAudioFrameCount(firstBuffer.mDataByteSize / bytesPerSample)
-            }
-            guard frameCount > 0 else { return }
-
-            guard let pcmBuffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount) else {
+            let divisor = isInterleaved ? bytesPerFrame : bytesPerSample
+            let frameCount = AVAudioFrameCount(firstBuffer.mDataByteSize / divisor)
+            guard frameCount > 0,
+                  let pcmBuffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount) else {
                 return
             }
             pcmBuffer.frameLength = frameCount
@@ -225,68 +213,52 @@ private final class CoreAudioProcessTapBackend: @unchecked Sendable {
             throw SystemAudioCapturer.CaptureError.coreAudioFailed(startStatus)
         }
 
-        lock.lock()
-        tapID = createdTapID
-        aggregateDeviceID = createdAggregateID
-        ioProcID = ioProc
-        lock.unlock()
+        let finalTapID = createdTapID
+        let finalAggregateID = createdAggregateID
+        state.withLock {
+            $0.tapID = finalTapID
+            $0.aggregateDeviceID = finalAggregateID
+            $0.ioProcID = ioProc
+        }
     }
 
     func stop() {
-        lock.lock()
-        let currentTap = tapID
-        let currentAggregate = aggregateDeviceID
-        let currentProc = ioProcID
-        tapID = kAudioObjectUnknown
-        aggregateDeviceID = kAudioObjectUnknown
-        ioProcID = nil
-        lock.unlock()
-
-        if currentAggregate != kAudioObjectUnknown {
-            if let currentProc {
-                AudioDeviceStop(currentAggregate, currentProc)
-                AudioDeviceDestroyIOProcID(currentAggregate, currentProc)
-            }
-            AudioHardwareDestroyAggregateDevice(currentAggregate)
+        let removed = state.withLock { current -> TapState in
+            let copy = current
+            current = TapState()
+            return copy
         }
-        if currentTap != kAudioObjectUnknown {
-            AudioHardwareDestroyProcessTap(currentTap)
+
+        if removed.aggregateDeviceID != kAudioObjectUnknown {
+            if let currentProc = removed.ioProcID {
+                AudioDeviceStop(removed.aggregateDeviceID, currentProc)
+                AudioDeviceDestroyIOProcID(removed.aggregateDeviceID, currentProc)
+            }
+            AudioHardwareDestroyAggregateDevice(removed.aggregateDeviceID)
+        }
+        if removed.tapID != kAudioObjectUnknown {
+            AudioHardwareDestroyProcessTap(removed.tapID)
         }
     }
 
     deinit {
         stop()
     }
-
-    private func currentProcessAudioObjectID() -> AudioObjectID? {
-        var pid = ProcessInfo.processInfo.processIdentifier
-        var objectID: AudioObjectID = kAudioObjectUnknown
-        var dataSize = UInt32(MemoryLayout<AudioObjectID>.size)
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyTranslatePIDToProcessObject,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        let status = AudioObjectGetPropertyData(
-            AudioObjectID(kAudioObjectSystemObject),
-            &address,
-            UInt32(MemoryLayout<pid_t>.size),
-            &pid,
-            &dataSize,
-            &objectID
-        )
-        guard status == noErr, objectID != kAudioObjectUnknown else { return nil }
-        return objectID
-    }
 }
 
 // MARK: - ScreenCaptureKit Audio Fallback (macOS 14.0+)
 
 private final class ScreenCaptureAudioBackend: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
-    private let lock = NSLock()
+    private struct StreamState {
+        var stream: SCStream?
+        var bufferHandler: SystemAudioCapturer.BufferHandler?
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: StreamState())
     private let sampleQueue = DispatchQueue(label: "app.getdroppy.droplet.presto.sckit-audio", qos: .userInitiated)
-    private var stream: SCStream?
-    private var bufferHandler: SystemAudioCapturer.BufferHandler?
+    // Accessed exclusively on `sampleQueue`.
+    private var cachedASBD: AudioStreamBasicDescription?
+    private var cachedAudioFormat: AVAudioFormat?
 
     func start(onBuffer: @escaping SystemAudioCapturer.BufferHandler) async throws {
         stop()
@@ -294,12 +266,8 @@ private final class ScreenCaptureAudioBackend: NSObject, SCStreamOutput, SCStrea
         let content: SCShareableContent
         do {
             content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-        } catch let error as NSError {
-            if error.domain == SCStreamErrorDomain,
-               error.code == SCStreamError.userDeclined.rawValue {
-                throw SystemAudioCapturer.CaptureError.permissionDenied
-            }
-            throw error
+        } catch {
+            throw Self.mappedError(error)
         }
 
         guard let display = content.displays.first else {
@@ -320,31 +288,33 @@ private final class ScreenCaptureAudioBackend: NSObject, SCStreamOutput, SCStrea
 
         let createdStream = SCStream(filter: filter, configuration: configuration, delegate: self)
 
-        lock.withLock {
-            self.bufferHandler = onBuffer
-            self.stream = createdStream
+        state.withLock {
+            $0.bufferHandler = onBuffer
+            $0.stream = createdStream
         }
 
         try createdStream.addStreamOutput(self, type: .audio, sampleHandlerQueue: sampleQueue)
 
         do {
             try await createdStream.startCapture()
-        } catch let error as NSError {
+        } catch {
             stop()
-            if error.domain == SCStreamErrorDomain,
-               error.code == SCStreamError.userDeclined.rawValue {
-                throw SystemAudioCapturer.CaptureError.permissionDenied
-            }
-            throw error
+            throw Self.mappedError(error)
         }
     }
 
     func stop() {
-        lock.lock()
-        let activeStream = stream
-        stream = nil
-        bufferHandler = nil
-        lock.unlock()
+        let activeStream = state.withLock { current -> SCStream? in
+            let existing = current.stream
+            current.stream = nil
+            current.bufferHandler = nil
+            return existing
+        }
+
+        sampleQueue.async { [weak self] in
+            self?.cachedASBD = nil
+            self?.cachedAudioFormat = nil
+        }
 
         guard let activeStream else { return }
         Task {
@@ -363,7 +333,7 @@ private final class ScreenCaptureAudioBackend: NSObject, SCStreamOutput, SCStrea
 
         guard let formatDescription = CMSampleBufferGetFormatDescription(sampleBuffer),
               let asbdPointer = CMAudioFormatDescriptionGetStreamBasicDescription(formatDescription),
-              let audioFormat = AVAudioFormat(streamDescription: asbdPointer),
+              let audioFormat = resolvedAudioFormat(for: asbdPointer),
               let pcmBuffer = AVAudioPCMBuffer(
                   pcmFormat: audioFormat,
                   frameCapacity: AVAudioFrameCount(frameCount)
@@ -380,14 +350,44 @@ private final class ScreenCaptureAudioBackend: NSObject, SCStreamOutput, SCStrea
         )
         guard copyStatus == noErr else { return }
 
-        lock.lock()
-        let handler = bufferHandler
-        lock.unlock()
-
+        let handler = state.withLock { $0.bufferHandler }
         handler?(pcmBuffer, nil)
     }
 
     func stream(_ stream: SCStream, didStopWithError error: any Error) {
         stop()
+    }
+
+    private func resolvedAudioFormat(
+        for asbdPointer: UnsafePointer<AudioStreamBasicDescription>
+    ) -> AVAudioFormat? {
+        let incoming = asbdPointer.pointee
+        if let cached = cachedASBD,
+           let format = cachedAudioFormat,
+           cached.mSampleRate == incoming.mSampleRate,
+           cached.mFormatID == incoming.mFormatID,
+           cached.mFormatFlags == incoming.mFormatFlags,
+           cached.mBytesPerPacket == incoming.mBytesPerPacket,
+           cached.mFramesPerPacket == incoming.mFramesPerPacket,
+           cached.mBytesPerFrame == incoming.mBytesPerFrame,
+           cached.mChannelsPerFrame == incoming.mChannelsPerFrame,
+           cached.mBitsPerChannel == incoming.mBitsPerChannel {
+            return format
+        }
+        guard let format = AVAudioFormat(streamDescription: asbdPointer) else {
+            return nil
+        }
+        cachedASBD = incoming
+        cachedAudioFormat = format
+        return format
+    }
+
+    private static func mappedError(_ error: any Error) -> any Error {
+        let nsError = error as NSError
+        if nsError.domain == SCStreamErrorDomain,
+           nsError.code == SCStreamError.userDeclined.rawValue {
+            return SystemAudioCapturer.CaptureError.permissionDenied
+        }
+        return error
     }
 }

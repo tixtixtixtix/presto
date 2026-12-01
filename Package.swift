@@ -8,7 +8,7 @@ let package = Package(
         .library(name: "Presto", type: .dynamic, targets: ["Presto"])
     ],
     dependencies: [
-        .package(url: "https://gitlab.com/droppyformac1/droppykit.git", from: "1.25.0")
+        .package(url: "https://gitlab.com/droppyformac1/droppykit.git", from: "1.30.0")
     ],
     targets: [
         .target(

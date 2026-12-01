@@ -7,6 +7,7 @@
 import AudioToolbox
 import CoreAudio
 import Foundation
+import os
 
 /// Captures ambient microphone audio through `AVAudioEngine` and streams PCM
 /// buffers suitable for `SHSession.matchStreamingBuffer(_:at:)`.
@@ -30,9 +31,7 @@ final class MicrophoneAudioCapturer: @unchecked Sendable {
         }
     }
 
-    private let lock = NSLock()
-    private var engine: AVAudioEngine?
-    private var isRunning = false
+    private let activeEngine = OSAllocatedUnfairLock<AVAudioEngine?>(initialState: nil)
 
     func start(deviceID: AudioDeviceID? = nil, onBuffer: @escaping BufferHandler) throws {
         stop()
@@ -74,10 +73,8 @@ final class MicrophoneAudioCapturer: @unchecked Sendable {
             guard let mono = AVAudioFormat(
                 standardFormatWithSampleRate: hardwareFormat.sampleRate,
                 channels: 1
-            ) else {
-                throw CaptureError.converterUnavailable
-            }
-            guard let audioConverter = AVAudioConverter(from: hardwareFormat, to: mono) else {
+            ),
+            let audioConverter = AVAudioConverter(from: hardwareFormat, to: mono) else {
                 throw CaptureError.converterUnavailable
             }
             targetFormat = mono
@@ -123,18 +120,15 @@ final class MicrophoneAudioCapturer: @unchecked Sendable {
             throw error
         }
 
-        lock.lock()
-        self.engine = engine
-        self.isRunning = true
-        lock.unlock()
+        activeEngine.withLock { $0 = engine }
     }
 
     func stop() {
-        lock.lock()
-        let currentEngine = engine
-        engine = nil
-        isRunning = false
-        lock.unlock()
+        let currentEngine = activeEngine.withLock { state -> AVAudioEngine? in
+            let existing = state
+            state = nil
+            return existing
+        }
 
         guard let currentEngine else { return }
         currentEngine.inputNode.removeTap(onBus: 0)

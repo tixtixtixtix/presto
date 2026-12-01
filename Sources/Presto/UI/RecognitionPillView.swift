@@ -7,13 +7,29 @@
 import SwiftUI
 
 /// Interactive notch / Dynamic Island pill surface presenting Presto's
-/// recognition states: compact Listening pill, expanded Match Found pill,
-/// and compact No Match / Error pill.
+/// recognition states: compact Listening pill, expanded Match Found pill
+/// with concentric Dynamic Island artwork, and compact No Match / Error pill.
 struct RecognitionPillView: View {
+    private static let matchedArtworkSide: CGFloat = 88
+    private static let matchedArtworkInset: CGFloat = 2
+    /// Host expanded shelf edge inset (14.5pt) plus `matchedArtworkInset` (2pt).
+    private static let matchedTotalShellInset: CGFloat = 14.5 + matchedArtworkInset
+
     @ObservedObject var engine: SongRecognitionEngine
     let context: ExpandedSurfaceContext
+    var shellCornerRadius: CGFloat?
     let onDismiss: () -> Void
     let onOpenSettings: () -> Void
+
+    private var matchedArtworkCornerRadius: CGFloat {
+        let outerRadius = shellCornerRadius ?? (
+            context.surface == .builtInNotch
+                ? DroppyShellMetrics.expandedShelfCornerRadius
+                : DroppyShellMetrics.expandedIslandCornerRadius
+        )
+        let concentric = outerRadius - Self.matchedTotalShellInset
+        return min(max(concentric, DroppyRadius.medium), Self.matchedArtworkSide * 0.30)
+    }
 
     var body: some View {
         ExpandedSurfaceBox(context: context) {
@@ -37,8 +53,6 @@ struct RecognitionPillView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-            .padding(.horizontal, DroppySpacing.md)
-            .padding(.vertical, DroppySpacing.sm)
             .animation(DroppyAnimation.state, value: engine.state)
         }
     }
@@ -63,12 +77,12 @@ struct RecognitionPillView: View {
 
             HStack(spacing: DroppySpacing.md) {
                 LiveAudioWaveformView(
-                    levels: engine.waveformLevels,
+                    meterState: engine.waveformState,
                     tint: PrestoPalette.blue,
                     barWidth: 3,
                     barSpacing: 2.5,
                     minBarHeight: 3,
-                    maxBarHeight: 20
+                    maxBarHeight: 40
                 )
 
                 cancelCircleButton(tone: .accent(PrestoPalette.blue)) {
@@ -77,13 +91,19 @@ struct RecognitionPillView: View {
                 }
             }
         }
+        .padding(.horizontal, DroppySpacing.md)
+        .padding(.vertical, DroppySpacing.sm)
     }
 
     // MARK: - Match Found State (Expanded Pill)
 
     private func matchedPill(song: MatchedSong) -> some View {
-        HStack(spacing: DroppySpacing.md) {
-            AlbumArtworkView(url: song.artworkURL, side: 68, cornerRadius: DroppyRadius.medium)
+        HStack(spacing: DroppySpacing.mdl) {
+            AlbumArtworkView(
+                url: song.artworkURL,
+                side: Self.matchedArtworkSide,
+                cornerRadius: matchedArtworkCornerRadius
+            )
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: song.title)
@@ -113,142 +133,146 @@ struct RecognitionPillView: View {
                 }
             }
         }
+        .padding(.leading, Self.matchedArtworkInset)
+        .padding(.trailing, DroppySpacing.sm)
+        .padding(.vertical, Self.matchedArtworkInset)
     }
 
-    // MARK: - No Match State (Compact Pill)
+    // MARK: - Status Pills (No Match, Error, Idle)
 
     private var noMatchPill: some View {
-        HStack(spacing: DroppySpacing.md) {
-            RecognitionBadgeView(diameter: 40, isMuted: true, symbolName: "waveform.slash")
-
-            VStack(alignment: .leading, spacing: DroppySpacing.xs) {
-                Text("No match found")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(AdaptiveColors.notchSurfacePrimaryText)
-                    .lineLimit(1)
-
-                inputModeToggleButton
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            HStack(spacing: DroppySpacing.sm) {
-                retryCircleButton
-                cancelCircleButton(tone: .neutral) {
-                    engine.resetToIdle()
-                    onDismiss()
-                }
-            }
+        statusPillShell(
+            badgeDiameter: 40,
+            isMuted: true,
+            symbol: "waveform.slash",
+            title: "No match found",
+            titleFont: .system(size: 14, weight: .medium)
+        ) {
+            inputModeToggleButton
+        } trailing: {
+            retryAndDismissControls
         }
     }
-
-    // MARK: - Error State (Compact Pill)
 
     private func errorPill(error: RecognitionError) -> some View {
-        HStack(spacing: DroppySpacing.md) {
-            RecognitionBadgeView(diameter: 40, isMuted: true, symbolName: error.symbolName)
-
-            VStack(alignment: .leading, spacing: DroppySpacing.xs) {
-                Text(verbatim: error.title)
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(AdaptiveColors.notchSurfacePrimaryText)
-                    .lineLimit(1)
-
-                HStack(spacing: DroppySpacing.xsm) {
-                    if error.offersOpenShortcutsApp {
-                        compactActionButton(
-                            title: engine.isInstallingShortcut ? "Installing…" : "Install shortcut",
-                            systemImage: "square.and.arrow.down",
-                            tone: .accent(PrestoPalette.blue)
-                        ) {
-                            engine.installShortcut()
-                        }
-
-                        compactActionButton(
-                            title: "Setup guide",
-                            systemImage: "book",
-                            tone: .neutral
-                        ) {
-                            onDismiss()
-                            onOpenSettings()
-                        }
-                    } else if error.opensDropletSettings {
-                        compactActionButton(
-                            title: "Open settings",
-                            systemImage: "gearshape",
-                            tone: .accent(PrestoPalette.blue)
-                        ) {
-                            onDismiss()
-                            onOpenSettings()
-                        }
-
-                        inputModeToggleButton
-                    } else if let permission = error.permissionToOpen {
-                        compactActionButton(
-                            title: "Open System Settings",
-                            systemImage: "gearshape",
-                            tone: .accent(PrestoPalette.blue)
-                        ) {
-                            engine.openSystemSettings(for: permission)
-                        }
-
-                        inputModeToggleButton
-                    } else {
-                        Text(verbatim: error.message)
-                            .font(.system(size: 11))
-                            .foregroundStyle(AdaptiveColors.notchSurfaceTertiaryText)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .help(error.message)
-
-                        inputModeToggleButton
+        statusPillShell(
+            badgeDiameter: 40,
+            isMuted: true,
+            symbol: error.symbolName,
+            title: error.title,
+            titleFont: .system(size: 13.5, weight: .semibold)
+        ) {
+            HStack(spacing: DroppySpacing.xsm) {
+                if error.offersOpenShortcutsApp {
+                    compactActionButton(
+                        title: engine.isInstallingShortcut ? "Installing…" : "Install shortcut",
+                        systemImage: "square.and.arrow.down",
+                        tone: .accent(PrestoPalette.blue)
+                    ) {
+                        engine.installShortcut()
                     }
+                    compactActionButton(title: "Setup guide", systemImage: "book", tone: .neutral) {
+                        onDismiss()
+                        onOpenSettings()
+                    }
+                } else if error.opensDropletSettings {
+                    compactActionButton(
+                        title: "Open settings",
+                        systemImage: "gearshape",
+                        tone: .accent(PrestoPalette.blue)
+                    ) {
+                        onDismiss()
+                        onOpenSettings()
+                    }
+                    inputModeToggleButton
+                } else if let permission = error.permissionToOpen {
+                    compactActionButton(
+                        title: "Open System Settings",
+                        systemImage: "gearshape",
+                        tone: .accent(PrestoPalette.blue)
+                    ) {
+                        engine.openSystemSettings(for: permission)
+                    }
+                    inputModeToggleButton
+                } else {
+                    Text(verbatim: error.message)
+                        .font(.system(size: 11))
+                        .foregroundStyle(AdaptiveColors.notchSurfaceTertiaryText)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .help(error.message)
+                    inputModeToggleButton
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            HStack(spacing: DroppySpacing.sm) {
-                retryCircleButton
-                cancelCircleButton(tone: .neutral) {
-                    engine.resetToIdle()
-                    onDismiss()
-                }
-            }
+        } trailing: {
+            retryAndDismissControls
         }
     }
 
-    // MARK: - Idle Pill
-
     private var idlePill: some View {
+        statusPillShell(
+            badgeDiameter: 42,
+            isMuted: false,
+            symbol: "waveform",
+            title: "Identify a song",
+            titleFont: .system(size: 15, weight: .medium)
+        ) {
+            inputModeToggleButton
+        } trailing: {
+            Button {
+                engine.startListening()
+            } label: {
+                Label("Listen", systemImage: "waveform")
+            }
+            .buttonStyle(DroppyWashPillButtonStyle(height: DroppyWashSize.solo, tone: .accent(PrestoPalette.blue)))
+
+            cancelCircleButton(tone: .neutral, action: onDismiss)
+        }
+    }
+
+    private func statusPillShell<Detail: View, Trailing: View>(
+        badgeDiameter: CGFloat,
+        isMuted: Bool,
+        symbol: String,
+        title: String,
+        titleFont: Font,
+        @ViewBuilder detail: () -> Detail,
+        @ViewBuilder trailing: () -> Trailing
+    ) -> some View {
         HStack(spacing: DroppySpacing.md) {
-            RecognitionBadgeView(diameter: 42, symbolName: "waveform")
+            RecognitionBadgeView(diameter: badgeDiameter, isMuted: isMuted, symbolName: symbol)
 
             VStack(alignment: .leading, spacing: DroppySpacing.xs) {
-                Text("Identify a song")
-                    .font(.system(size: 15, weight: .medium))
+                Text(verbatim: title)
+                    .font(titleFont)
                     .foregroundStyle(AdaptiveColors.notchSurfacePrimaryText)
                     .lineLimit(1)
-
-                inputModeToggleButton
+                detail()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
             HStack(spacing: DroppySpacing.sm) {
-                Button {
-                    engine.startListening()
-                } label: {
-                    Label("Listen", systemImage: "waveform")
-                }
-                .buttonStyle(
-                    DroppyWashPillButtonStyle(
-                        height: DroppyWashSize.solo,
-                        tone: .accent(PrestoPalette.blue)
-                    )
-                )
-
-                cancelCircleButton(tone: .neutral) {
-                    onDismiss()
-                }
+                trailing()
             }
+        }
+        .padding(.horizontal, DroppySpacing.md)
+        .padding(.vertical, DroppySpacing.sm)
+    }
+
+    @ViewBuilder
+    private var retryAndDismissControls: some View {
+        Button {
+            engine.startListening()
+        } label: {
+            Image(systemName: "arrow.clockwise")
+        }
+        .buttonStyle(DroppyWashCircleButtonStyle(diameter: DroppyWashSize.solo, tone: .accent(PrestoPalette.blue)))
+        .help("Try again")
+        .accessibilityLabel("Retry song recognition")
+
+        cancelCircleButton(tone: .neutral) {
+            engine.resetToIdle()
+            onDismiss()
         }
     }
 
@@ -266,12 +290,7 @@ struct RecognitionPillView: View {
                 Text(verbatim: engine.inputMode.shortTitle)
             }
         }
-        .buttonStyle(
-            DroppyWashPillButtonStyle(
-                height: DroppyWashSize.row,
-                tone: .neutral
-            )
-        )
+        .buttonStyle(DroppyWashPillButtonStyle(height: DroppyWashSize.row, tone: .neutral))
         .help("Switch to \(engine.inputMode.toggled.title)")
         .accessibilityLabel("Audio input: \(engine.inputMode.title). Switch to \(engine.inputMode.toggled.title)")
     }
@@ -305,12 +324,7 @@ struct RecognitionPillView: View {
                 Text("Open")
             }
         }
-        .buttonStyle(
-            DroppyWashPillButtonStyle(
-                height: DroppyWashSize.solo,
-                tone: .accent(PrestoPalette.blue)
-            )
-        )
+        .buttonStyle(DroppyWashPillButtonStyle(height: DroppyWashSize.solo, tone: .accent(PrestoPalette.blue)))
         .help("Open \(song.title) in \(engine.musicService.title)")
         .accessibilityLabel("Open \(song.title) by \(song.artist) in \(engine.musicService.title)")
     }
@@ -332,28 +346,7 @@ struct RecognitionPillView: View {
                 Text(verbatim: title)
             }
         }
-        .buttonStyle(
-            DroppyWashPillButtonStyle(
-                height: DroppyWashSize.row,
-                tone: tone
-            )
-        )
-    }
-
-    private var retryCircleButton: some View {
-        Button {
-            engine.startListening()
-        } label: {
-            Image(systemName: "arrow.clockwise")
-        }
-        .buttonStyle(
-            DroppyWashCircleButtonStyle(
-                diameter: DroppyWashSize.solo,
-                tone: .accent(PrestoPalette.blue)
-            )
-        )
-        .help("Try again")
-        .accessibilityLabel("Retry song recognition")
+        .buttonStyle(DroppyWashPillButtonStyle(height: DroppyWashSize.row, tone: tone))
     }
 
     private func cancelCircleButton(
@@ -363,12 +356,7 @@ struct RecognitionPillView: View {
         Button(action: action) {
             Image(systemName: "xmark")
         }
-        .buttonStyle(
-            DroppyWashCircleButtonStyle(
-                diameter: DroppyWashSize.solo,
-                tone: tone
-            )
-        )
+        .buttonStyle(DroppyWashCircleButtonStyle(diameter: DroppyWashSize.solo, tone: tone))
         .help("Dismiss")
         .accessibilityLabel("Dismiss song recognition")
     }

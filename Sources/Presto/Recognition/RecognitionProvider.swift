@@ -24,13 +24,6 @@ public enum RecognitionProvider: String, CaseIterable, Identifiable, Codable, Se
         }
     }
 
-    public var shortTitle: String {
-        switch self {
-        case .appleShortcuts: "Shortcuts"
-        case .shazamKit: "ShazamKit"
-        }
-    }
-
     public var systemImage: String {
         switch self {
         case .appleShortcuts: "square.2.layers.3d"

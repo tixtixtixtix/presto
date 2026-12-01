@@ -2,7 +2,6 @@
 //  RecognitionState.swift
 //  Presto
 //
-//
 
 @_weakLinked import DroppyKit
 import Foundation
@@ -10,15 +9,18 @@ import Foundation
 
 /// Snapshot of a matched track from Apple Shortcuts or ShazamKit.
 public struct MatchedSong: Equatable, Codable, Sendable, Identifiable {
+    public static let unknownTitle = "Unknown track"
+    public static let unknownArtist = "Unknown artist"
+
     public let id: String
     public let title: String
-    public let artist: String
-    public let artworkURL: URL?
-    public let appleMusicURL: URL?
-    public let youtubeMusicURL: URL?
-    public let webURL: URL?
-    public let shazamID: String?
-    public let genres: [String]
+    public var artist: String
+    public var artworkURL: URL?
+    public var appleMusicURL: URL?
+    public var youtubeMusicURL: URL?
+    public var webURL: URL?
+    public var shazamID: String?
+    public var genres: [String]
     public let matchedAt: Date
 
     public init(
@@ -64,12 +66,10 @@ public struct MatchedSong: Equatable, Codable, Sendable, Identifiable {
     }
 
     public init(item: SHMatchedMediaItem, matchedAt: Date = Date()) {
-        let resolvedTitle = item.title?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let resolvedArtist = item.artist?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.init(
             id: item.shazamID,
-            title: (resolvedTitle?.isEmpty == false ? resolvedTitle! : "Unknown track"),
-            artist: (resolvedArtist?.isEmpty == false ? resolvedArtist! : "Unknown artist"),
+            title: item.title?.trimmedNonEmpty ?? Self.unknownTitle,
+            artist: item.artist?.trimmedNonEmpty ?? Self.unknownArtist,
             artworkURL: item.artworkURL,
             appleMusicURL: item.appleMusicURL,
             webURL: item.webURL,
@@ -77,6 +77,16 @@ public struct MatchedSong: Equatable, Codable, Sendable, Identifiable {
             genres: item.genres,
             matchedAt: matchedAt
         )
+    }
+
+    /// Trimmed artist name, or `nil` when absent or `"Unknown artist"`.
+    public var normalizedArtist: String? {
+        Self.normalizedArtistName(artist)
+    }
+
+    /// Clean search query combining title and known artist.
+    public var searchQuery: String {
+        Self.normalizedSearchQuery(title: title, artist: artist)
     }
 
     /// Preferred launch URL: Apple Music first, falling back to web URL.
@@ -100,9 +110,22 @@ public struct MatchedSong: Equatable, Codable, Sendable, Identifiable {
 
     /// Formatted `"Title - Artist"` string for clipboard copying.
     public var copyString: String {
-        let cleanArtist = artist.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanArtist.isEmpty, cleanArtist != "Unknown artist" else { return title }
+        guard let cleanArtist = normalizedArtist else { return title }
         return "\(title) - \(cleanArtist)"
+    }
+
+    static func normalizedArtistName(_ raw: String) -> String? {
+        guard let trimmed = raw.trimmedNonEmpty,
+              trimmed.caseInsensitiveCompare(unknownArtist) != .orderedSame else {
+            return nil
+        }
+        return trimmed
+    }
+
+    static func normalizedSearchQuery(title: String, artist: String) -> String {
+        let cleanTitle = title.trimmedNonEmpty ?? ""
+        guard let cleanArtist = normalizedArtistName(artist) else { return cleanTitle }
+        return cleanTitle.isEmpty ? cleanArtist : "\(cleanTitle) \(cleanArtist)"
     }
 }
 

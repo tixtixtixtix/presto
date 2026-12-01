@@ -48,14 +48,7 @@ public enum MusicService: String, CaseIterable, Identifiable, Codable, Sendable 
 
     /// Fallback HTTPS search URL when a direct track link is unavailable.
     public func searchURL(title: String, artist: String) -> URL? {
-        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleanArtist = artist.trimmingCharacters(in: .whitespacesAndNewlines)
-        let query: String
-        if cleanArtist.isEmpty || cleanArtist == "Unknown artist" {
-            query = cleanTitle
-        } else {
-            query = "\(cleanTitle) \(cleanArtist)"
-        }
+        let query = MatchedSong.normalizedSearchQuery(title: title, artist: artist)
         guard !query.isEmpty else { return nil }
 
         switch self {

@@ -2,10 +2,10 @@
 //  AudioInputDevice.swift
 //  Presto
 //
-//
 
 import CoreAudio
 import Foundation
+import os
 
 /// A macOS audio input device (built-in Mac microphone, AirPods, USB mic,
 /// Continuity iPhone microphone, etc.) discovered through Core Audio.
@@ -53,32 +53,17 @@ public struct AudioInputDevice: Identifiable, Hashable, Codable, Sendable {
     /// Native SF Symbol reflecting the hardware form factor.
     public var systemImage: String {
         let lower = name.lowercased()
-        if lower.contains("airpods max") {
-            return "airpodsmax"
-        }
-        if lower.contains("airpods pro") {
-            return "airpodspro"
-        }
-        if lower.contains("airpods") {
-            return "airpods"
-        }
-        if lower.contains("iphone") {
-            return "iphone"
-        }
-        if lower.contains("ipad") {
-            return "ipad"
-        }
+        if lower.contains("airpods max") { return "airpodsmax" }
+        if lower.contains("airpods pro") { return "airpodspro" }
+        if lower.contains("airpods") { return "airpods" }
+        if lower.contains("iphone") { return "iphone" }
+        if lower.contains("ipad") { return "ipad" }
         switch transport {
-        case .builtIn:
-            return "laptopcomputer"
-        case .bluetooth:
-            return "headphones"
-        case .continuity:
-            return "iphone"
-        case .airPlay:
-            return "airplayaudio"
-        case .usb, .external, .virtual:
-            return "mic.fill"
+        case .builtIn: return "laptopcomputer"
+        case .bluetooth: return "headphones"
+        case .continuity: return "iphone"
+        case .airPlay: return "airplayaudio"
+        case .usb, .external, .virtual: return "mic.fill"
         }
     }
 
@@ -93,37 +78,37 @@ public struct AudioInputDevice: Identifiable, Hashable, Codable, Sendable {
 final class AudioInputDeviceManager: @unchecked Sendable {
     private static let internalAggregatePrefix = "app.getdroppy.droplet.presto.aggregate."
 
-    private let lock = NSLock()
+    private struct ListenerState: @unchecked Sendable {
+        var devicesBlock: AudioObjectPropertyListenerBlock?
+        var defaultInputBlock: AudioObjectPropertyListenerBlock?
+    }
+
+    private let listenerState = OSAllocatedUnfairLock(initialState: ListenerState())
     private let listenerQueue = DispatchQueue(
         label: "app.getdroppy.droplet.presto.audio-devices",
         qos: .utility
     )
-    private var devicesListenerBlock: AudioObjectPropertyListenerBlock?
-    private var defaultInputListenerBlock: AudioObjectPropertyListenerBlock?
 
     /// Returns all currently connected macOS audio input devices, sorted with
     /// the current system default first, then built-in, then alphabetically.
     static func availableInputDevices() -> [AudioInputDevice] {
-        let systemObject = AudioObjectID(kAudioObjectSystemObject)
-
-        var devicesAddress = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDevices,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        var dataSize: UInt32 = 0
-        guard AudioObjectGetPropertyDataSize(systemObject, &devicesAddress, 0, nil, &dataSize) == noErr,
-              dataSize > 0 else {
+        guard let dataSize = AudioObjectID.system.propertyDataSize(kAudioHardwarePropertyDevices) else {
             return []
         }
 
+        var mutableSize = dataSize
         let deviceCount = Int(dataSize) / MemoryLayout<AudioDeviceID>.size
         var deviceIDs = [AudioDeviceID](repeating: kAudioObjectUnknown, count: deviceCount)
-        guard AudioObjectGetPropertyData(systemObject, &devicesAddress, 0, nil, &dataSize, &deviceIDs) == noErr else {
+        var devicesAddress = AudioObjectPropertyAddress.global(kAudioHardwarePropertyDevices)
+        guard AudioObjectGetPropertyData(.system, &devicesAddress, 0, nil, &mutableSize, &deviceIDs) == noErr else {
             return []
         }
 
-        let defaultInputID = defaultInputDeviceID()
+        let defaultInputID = AudioObjectID.system.propertyData(
+            kAudioHardwarePropertyDefaultInputDevice,
+            initial: AudioDeviceID(kAudioObjectUnknown)
+        ) ?? AudioDeviceID(kAudioObjectUnknown)
+
         var discovered: [AudioInputDevice] = []
         discovered.reserveCapacity(deviceIDs.count)
 
@@ -131,13 +116,13 @@ final class AudioInputDeviceManager: @unchecked Sendable {
             let inputChannels = inputChannelCount(for: deviceID)
             guard inputChannels > 0 else { continue }
 
-            guard let uid = stringProperty(kAudioDevicePropertyDeviceUID, on: deviceID),
+            guard let uid = deviceID.stringProperty(kAudioDevicePropertyDeviceUID),
                   !uid.isEmpty,
                   !uid.hasPrefix(internalAggregatePrefix) else {
                 continue
             }
 
-            let name = stringProperty(kAudioObjectPropertyName, on: deviceID) ?? "Microphone"
+            let name = deviceID.stringProperty(kAudioObjectPropertyName) ?? "Microphone"
             let transport = transportType(for: deviceID, name: name)
 
             discovered.append(
@@ -163,9 +148,16 @@ final class AudioInputDeviceManager: @unchecked Sendable {
         }
     }
 
-    /// Resolves a persisted microphone UID to its live Core Audio `AudioDeviceID`.
+    /// Resolves a persisted microphone UID to its live Core Audio `AudioDeviceID`
+    /// via a direct O(1) translation query, verifying the device has input channels.
     static func deviceID(forUID uid: String) -> AudioDeviceID? {
-        availableInputDevices().first(where: { $0.uid == uid })?.deviceID
+        guard !uid.isEmpty,
+              !uid.hasPrefix(internalAggregatePrefix),
+              let deviceID = AudioObjectID.translateUIDToDevice(uid),
+              inputChannelCount(for: deviceID) > 0 else {
+            return nil
+        }
+        return deviceID
     }
 
     /// Queries connected macOS audio input devices off the main actor.
@@ -181,56 +173,35 @@ final class AudioInputDeviceManager: @unchecked Sendable {
     func startObserving(onChange: @escaping @Sendable () -> Void) {
         stopObserving()
 
-        let systemObject = AudioObjectID(kAudioObjectSystemObject)
-        let block: AudioObjectPropertyListenerBlock = { _, _ in
-            onChange()
+        let block: AudioObjectPropertyListenerBlock = { _, _ in onChange() }
+        var devicesAddress = AudioObjectPropertyAddress.global(kAudioHardwarePropertyDevices)
+        var defaultInputAddress = AudioObjectPropertyAddress.global(kAudioHardwarePropertyDefaultInputDevice)
+
+        let status1 = AudioObjectAddPropertyListenerBlock(.system, &devicesAddress, listenerQueue, block)
+        let status2 = AudioObjectAddPropertyListenerBlock(.system, &defaultInputAddress, listenerQueue, block)
+
+        listenerState.withLockUnchecked { state in
+            state.devicesBlock = (status1 == noErr) ? block : nil
+            state.defaultInputBlock = (status2 == noErr) ? block : nil
         }
-
-        var devicesAddress = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDevices,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        var defaultInputAddress = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDefaultInputDevice,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-
-        let status1 = AudioObjectAddPropertyListenerBlock(systemObject, &devicesAddress, listenerQueue, block)
-        let status2 = AudioObjectAddPropertyListenerBlock(systemObject, &defaultInputAddress, listenerQueue, block)
-
-        lock.lock()
-        devicesListenerBlock = (status1 == noErr) ? block : nil
-        defaultInputListenerBlock = (status2 == noErr) ? block : nil
-        lock.unlock()
     }
 
     /// Stops observing Core Audio device changes and releases listener blocks.
     func stopObserving() {
-        lock.lock()
-        let devBlock = devicesListenerBlock
-        let defBlock = defaultInputListenerBlock
-        devicesListenerBlock = nil
-        defaultInputListenerBlock = nil
-        lock.unlock()
-
-        let systemObject = AudioObjectID(kAudioObjectSystemObject)
-        if let devBlock {
-            var devicesAddress = AudioObjectPropertyAddress(
-                mSelector: kAudioHardwarePropertyDevices,
-                mScope: kAudioObjectPropertyScopeGlobal,
-                mElement: kAudioObjectPropertyElementMain
-            )
-            AudioObjectRemovePropertyListenerBlock(systemObject, &devicesAddress, listenerQueue, devBlock)
+        let removed = listenerState.withLockUnchecked { state -> ListenerState in
+            let copy = state
+            state.devicesBlock = nil
+            state.defaultInputBlock = nil
+            return copy
         }
-        if let defBlock {
-            var defaultInputAddress = AudioObjectPropertyAddress(
-                mSelector: kAudioHardwarePropertyDefaultInputDevice,
-                mScope: kAudioObjectPropertyScopeGlobal,
-                mElement: kAudioObjectPropertyElementMain
-            )
-            AudioObjectRemovePropertyListenerBlock(systemObject, &defaultInputAddress, listenerQueue, defBlock)
+
+        if let devBlock = removed.devicesBlock {
+            var devicesAddress = AudioObjectPropertyAddress.global(kAudioHardwarePropertyDevices)
+            AudioObjectRemovePropertyListenerBlock(.system, &devicesAddress, listenerQueue, devBlock)
+        }
+        if let defBlock = removed.defaultInputBlock {
+            var defaultInputAddress = AudioObjectPropertyAddress.global(kAudioHardwarePropertyDefaultInputDevice)
+            AudioObjectRemovePropertyListenerBlock(.system, &defaultInputAddress, listenerQueue, defBlock)
         }
     }
 
@@ -240,34 +211,11 @@ final class AudioInputDeviceManager: @unchecked Sendable {
 
     // MARK: - Core Audio Helpers
 
-    private static func defaultInputDeviceID() -> AudioDeviceID {
-        var deviceID = AudioDeviceID(kAudioObjectUnknown)
-        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDefaultInputDevice,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        let status = AudioObjectGetPropertyData(
-            AudioObjectID(kAudioObjectSystemObject),
-            &address,
-            0,
-            nil,
-            &size,
-            &deviceID
-        )
-        return status == noErr ? deviceID : AudioDeviceID(kAudioObjectUnknown)
-    }
-
     private static func inputChannelCount(for deviceID: AudioDeviceID) -> Int {
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioDevicePropertyStreamConfiguration,
-            mScope: kAudioDevicePropertyScopeInput,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        var size: UInt32 = 0
-        guard AudioObjectGetPropertyDataSize(deviceID, &address, 0, nil, &size) == noErr,
-              size > 0 else {
+        guard let size = deviceID.propertyDataSize(
+            kAudioDevicePropertyStreamConfiguration,
+            scope: kAudioDevicePropertyScopeInput
+        ) else {
             return 0
         }
 
@@ -277,7 +225,9 @@ final class AudioInputDeviceManager: @unchecked Sendable {
         )
         defer { raw.deallocate() }
 
-        guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, raw) == noErr else {
+        var mutableSize = size
+        var address = AudioObjectPropertyAddress.input(kAudioDevicePropertyStreamConfiguration)
+        guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &mutableSize, raw) == noErr else {
             return 0
         }
 
@@ -285,34 +235,8 @@ final class AudioInputDeviceManager: @unchecked Sendable {
         return bufferList.reduce(0) { $0 + Int($1.mNumberChannels) }
     }
 
-    private static func stringProperty(
-        _ selector: AudioObjectPropertySelector,
-        on deviceID: AudioDeviceID
-    ) -> String? {
-        var address = AudioObjectPropertyAddress(
-            mSelector: selector,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        var value: Unmanaged<CFString>?
-        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-        let status = AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &value)
-        guard status == noErr, let cfString = value?.takeRetainedValue() else {
-            return nil
-        }
-        return (cfString as String).trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
     private static func transportType(for deviceID: AudioDeviceID, name: String) -> AudioInputDevice.Transport {
-        var transport: UInt32 = 0
-        var size = UInt32(MemoryLayout<UInt32>.size)
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioDevicePropertyTransportType,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        let status = AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &transport)
-        if status == noErr {
+        if let transport = deviceID.propertyData(kAudioDevicePropertyTransportType, initial: UInt32(0)) {
             switch transport {
             case kAudioDeviceTransportTypeBuiltIn:
                 return .builtIn
@@ -333,12 +257,8 @@ final class AudioInputDeviceManager: @unchecked Sendable {
         }
 
         let lower = name.lowercased()
-        if lower.contains("airpods") || lower.contains("bluetooth") {
-            return .bluetooth
-        }
-        if lower.contains("iphone") || lower.contains("ipad") {
-            return .continuity
-        }
+        if lower.contains("airpods") || lower.contains("bluetooth") { return .bluetooth }
+        if lower.contains("iphone") || lower.contains("ipad") { return .continuity }
         return .external
     }
 }

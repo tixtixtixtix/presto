@@ -1,13 +1,13 @@
 {
   "id": "presto",
   "name": "Presto",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "summary": "Identify songs playing around you or on your Mac",
   "description": "Presto brings song recognition to Droppy's notch, Dynamic Island, shelf, and Command Center.\n\nUse macOS's built-in Recognize Music shortcut out of the box with no API keys required (with album artwork and Apple Music links enriched via the iTunes Search API), or switch to direct Apple ShazamKit capture through your microphone or macOS system audio. See a live audio-driven waveform in the notch, browse your recent recognition history, copy matched tracks, and open them in Apple Music, Spotify, or YouTube Music.",
   "category": "Media",
   "kit": {
     "abi": 1,
-    "minAPI": "1.25.0"
+    "minAPI": "1.30.0"
   },
   "minAppVersion": "16.2.0",
   "minMacOS": "14.0",

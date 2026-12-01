@@ -54,12 +54,12 @@ struct PrestoMenuBarView: View {
             if engine.state.isListening {
                 HStack {
                     LiveAudioWaveformView(
-                        levels: engine.waveformLevels,
+                        meterState: engine.waveformState,
                         tint: PrestoPalette.blue,
                         barWidth: 3,
                         barSpacing: 2.5,
                         minBarHeight: 3,
-                        maxBarHeight: 16
+                        maxBarHeight: 32
                     )
                     Spacer(minLength: 0)
                     Button {

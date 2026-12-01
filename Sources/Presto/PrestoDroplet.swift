@@ -28,13 +28,15 @@ public final class PrestoDroplet: NSObject, ObservableObject, Droplet {
     static let widgetID: ShelfWidgetID = "presto"
     static let pillSurfaceID: ExpandedSurfaceID = "song-recognition-pill"
     static let matchHUDID = "presto.match"
-    static let copiedHUDID = "presto.copied"
+    /// Shared content width for both the solo shelf widget and the listening pill.
+    static let mainSurfaceWidth: CGFloat = 440
 
     var host: DropletHost?
     let engine = SongRecognitionEngine()
     let activitySubject = CurrentValueSubject<LiveActivityState?, Never>(nil)
 
     private var activePillPresentation: ExpandedSurfacePresentation?
+    private var lastDeclaredWidgetHeights: (single: CGFloat, split: CGFloat)?
     private var cancellables: Set<AnyCancellable> = []
 
     // MARK: Lifecycle
@@ -58,69 +60,48 @@ public final class PrestoDroplet: NSObject, ObservableObject, Droplet {
             }
         }
 
-        // Forward state, mode, and last-match changes to the droplet's publisher
-        // so Droppy re-reads expanded surface sizing and Command Center state
-        // without re-measuring on high-frequency waveform updates.
-        engine.$inputMode
-            .dropFirst()
-            .removeDuplicates()
-            .sink { [weak self] _ in
-                self?.objectWillChange.send()
-            }
-            .store(in: &cancellables)
+        // Forward discrete state/settings changes to the droplet's publisher so Droppy
+        // re-reads expanded surface sizing and Command Center state without re-measuring
+        // on 30 Hz waveform updates.
+        Publishers.MergeMany([
+            engine.$inputMode.dropFirst().removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            engine.$lastMatchedSong.dropFirst().removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            engine.$provider.dropFirst().removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            engine.$musicService.dropFirst().removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            engine.$isShortcutInstalled.dropFirst().removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            host.environment.didChange.eraseToAnyPublisher()
+        ])
+        .sink { [weak self] in
+            self?.objectWillChange.send()
+        }
+        .store(in: &cancellables)
 
-        engine.$lastMatchedSong
-            .dropFirst()
-            .removeDuplicates()
-            .sink { [weak self] _ in
-                self?.objectWillChange.send()
-            }
-            .store(in: &cancellables)
+        lastDeclaredWidgetHeights = Self.widgetContentHeights(
+            for: engine.selectedWidgetTab,
+            historyCount: engine.songHistory.count
+        )
 
-        engine.$provider
-            .dropFirst()
-            .removeDuplicates()
-            .sink { [weak self] _ in
-                self?.objectWillChange.send()
+        Publishers.CombineLatest(
+            engine.$selectedWidgetTab.removeDuplicates(),
+            engine.$songHistory.map { min($0.count, 4) }.removeDuplicates()
+        )
+        .dropFirst()
+        .sink { [weak self] tab, clampedCount in
+            guard let self else { return }
+            let nextHeights = Self.widgetContentHeights(for: tab, historyCount: clampedCount)
+            guard self.lastDeclaredWidgetHeights?.single != nextHeights.single
+                || self.lastDeclaredWidgetHeights?.split != nextHeights.split else {
+                return
             }
-            .store(in: &cancellables)
-
-        engine.$musicService
-            .dropFirst()
-            .removeDuplicates()
-            .sink { [weak self] _ in
-                self?.objectWillChange.send()
-            }
-            .store(in: &cancellables)
-
-        engine.$isShortcutInstalled
-            .dropFirst()
-            .removeDuplicates()
-            .sink { [weak self] _ in
-                self?.objectWillChange.send()
-            }
-            .store(in: &cancellables)
-
-        engine.$selectedWidgetTab
-            .dropFirst()
-            .removeDuplicates()
-            .sink { [weak self] _ in
+            self.lastDeclaredWidgetHeights = nextHeights
+            // Defer one main-actor turn because `@Published` emits on `willSet`,
+            // ensuring `widgetDescriptors` reads the newly stored tab/history state.
+            Task { @MainActor [weak self] in
                 guard let self else { return }
-                self.objectWillChange.send()
                 self.host?.shelf.invalidateLayout(for: Self.widgetID)
             }
-            .store(in: &cancellables)
-
-        engine.$songHistory
-            .dropFirst()
-            .map { min($0.count, 4) }
-            .removeDuplicates()
-            .sink { [weak self] _ in
-                guard let self else { return }
-                self.objectWillChange.send()
-                self.host?.shelf.invalidateLayout(for: Self.widgetID)
-            }
-            .store(in: &cancellables)
+        }
+        .store(in: &cancellables)
 
         host.shortcuts.register(
             id: SongRecognitionEngine.identifySongShortcutID,
@@ -140,7 +121,6 @@ public final class PrestoDroplet: NSObject, ObservableObject, Droplet {
         engine.detach()
         activitySubject.send(nil)
         host?.hud.dismiss(id: Self.matchHUDID)
-        host?.hud.dismiss(id: Self.copiedHUDID)
         if activePillPresentation != nil {
             host?.notchSurface.dismissExpandedSurface(Self.pillSurfaceID)
             activePillPresentation = nil
@@ -177,29 +157,6 @@ public final class PrestoDroplet: NSObject, ObservableObject, Droplet {
     func dismissPill() {
         host?.notchSurface.dismissExpandedSurface(Self.pillSurfaceID)
         activePillPresentation = nil
-    }
-
-    /// Copies the song title and artist and shows a concise HUD confirmation
-    /// when invoked outside the expanded pill.
-    func copySongWithFeedback(_ song: MatchedSong, showHUD: Bool) {
-        guard engine.copySong(song) else { return }
-        guard showHUD, let host else { return }
-        _ = host.hud.present(
-            DropletHUDRequest(
-                id: Self.copiedHUDID,
-                duration: 2.0,
-                priority: .normal,
-                accessibilityLabel: "Copied \(song.copyString)"
-            ) {
-                Image(systemName: "checkmark")
-                    .font(.system(size: DroppyLiveActivityMetrics.iconSize, weight: .semibold))
-                    .foregroundStyle(AdaptiveColors.notchSurfacePrimaryText)
-            } trailing: {
-                Text("Copied")
-                    .font(.system(size: DroppyLiveActivityMetrics.labelFontSize, weight: .medium))
-                    .foregroundStyle(AdaptiveColors.notchSurfacePrimaryText)
-            }
-        )
     }
 
     func openSettings() {
@@ -280,38 +237,35 @@ public final class PrestoDroplet: NSObject, ObservableObject, Droplet {
 // MARK: - Shelf Widget
 
 extension PrestoDroplet: ShelfWidgetCompositionProviding {
-    public var widgetDescriptors: [ShelfWidgetDescriptor] {
-        let singleHeight: CGFloat
-        let splitHeight: CGFloat
-        switch engine.selectedWidgetTab {
+    static func widgetContentHeights(
+        for tab: PrestoWidgetTab,
+        historyCount: Int
+    ) -> (single: CGFloat, split: CGFloat) {
+        switch tab {
         case .recognize:
-            // Exact header (34) + sectionSpacing (10) + 38pt row = 86pt (zero chin).
-            singleHeight = 86
-            splitHeight = 108
+            // Header (34) + sectionSpacing (10) + 38pt row = 86pt solo.
+            return (86, 108)
         case .history:
-            switch engine.songHistory.count {
-            case 0:
-                singleHeight = 86
-                splitHeight = 88
-            case 1:
-                // 44pt header+gap + 1 × 60pt card = 104pt.
-                singleHeight = 104
-                splitHeight = 80
-            case 2:
-                // 44pt header+gap + 2 × 60pt cards + 8pt spacing = 172pt.
-                singleHeight = 172
-                splitHeight = 130
-            case 3:
-                // 44pt header+gap + 3 × 60pt cards + 16pt spacing = 240pt.
-                singleHeight = 240
-                splitHeight = 180
+            switch historyCount {
+            case ...0:
+                return (86, 88)
+            case 1...3:
+                // Solo: 44pt header+gap + n × 60pt cards + (n-1) × 8pt gaps.
+                // Split: 30pt base + n × 50pt rows.
+                let n = CGFloat(historyCount)
+                return (36 + n * 68, 30 + n * 50)
             default:
-                // Cap at ~3.5 visible cards (3 full cards + half of the 4th peeking
-                // through the bottom edge fade to suggest scrolling).
-                singleHeight = 274
-                splitHeight = 204
+                // Cap at ~3.5 visible cards to suggest vertical scrolling.
+                return (274, 204)
             }
         }
+    }
+
+    public var widgetDescriptors: [ShelfWidgetDescriptor] {
+        let heights = Self.widgetContentHeights(
+            for: engine.selectedWidgetTab,
+            historyCount: engine.songHistory.count
+        )
 
         return [
             ShelfWidgetDescriptor(
@@ -319,8 +273,8 @@ extension PrestoDroplet: ShelfWidgetCompositionProviding {
                 title: "Presto",
                 systemImage: "waveform",
                 layoutTraits: ShelfWidgetLayoutTraits(
-                    single: ShelfWidgetModeSize(width: 440, contentHeight: singleHeight),
-                    split: ShelfWidgetModeSize(width: 210, contentHeight: splitHeight),
+                    single: ShelfWidgetModeSize(width: Self.mainSurfaceWidth, contentHeight: heights.single),
+                    split: ShelfWidgetModeSize(width: 210, contentHeight: heights.split),
                     header: ShelfWidgetHeaderTraits(
                         height: DroppyWidgetMetrics.single.headerHeight,
                         besideExtent: 76
@@ -371,6 +325,7 @@ extension PrestoDroplet: ExpandedSurfaceHosting, ExpandedSurfaceProviding {
             RecognitionPillView(
                 engine: engine,
                 context: context,
+                shellCornerRadius: host?.environment.notchGeometry.cornerRadius,
                 onDismiss: { [weak self] in
                     self?.dismissPill()
                 },
@@ -390,16 +345,16 @@ extension PrestoDroplet: ExpandedSurfaceHosting, ExpandedSurfaceProviding {
         case .matched:
             return CGSize(
                 width: min(proposal.maximumSize.width, 460),
-                height: min(proposal.maximumSize.height, 96)
+                height: min(proposal.maximumSize.height, 92)
             )
         case .listening:
             return CGSize(
-                width: min(proposal.maximumSize.width, 424),
+                width: min(proposal.maximumSize.width, Self.mainSurfaceWidth),
                 height: min(proposal.maximumSize.height, 68)
             )
         case .noMatch, .error, .idle:
             return CGSize(
-                width: min(proposal.maximumSize.width, 424),
+                width: min(proposal.maximumSize.width, Self.mainSurfaceWidth),
                 height: min(proposal.maximumSize.height, 76)
             )
         }
