@@ -363,6 +363,14 @@ struct PrestoShelfWidget: View {
         }
     }
 
+    private var isTightSplit: Bool {
+        layout?.density == .tight
+    }
+
+    private var splitBadgeDiameter: CGFloat {
+        isTightSplit ? 28 : 34
+    }
+
     // MARK: - Split (Paired) Composition
 
     private var splitComposition: some View {
@@ -373,10 +381,16 @@ struct PrestoShelfWidget: View {
                 switch engine.selectedWidgetTab {
                 case .recognize:
                     splitRecognizeBody
-                        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .bottomLeading)
+                        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .leading)
                 case .history:
                     splitHistoryBody
-                        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+                        .frame(
+                            minWidth: 0,
+                            maxWidth: .infinity,
+                            minHeight: 0,
+                            maxHeight: .infinity,
+                            alignment: engine.songHistory.isEmpty ? .leading : .topLeading
+                        )
                 }
             }
             .padding(.top, metrics.sectionSpacing)
@@ -396,80 +410,179 @@ struct PrestoShelfWidget: View {
 
     @ViewBuilder
     private var splitRecognizeBody: some View {
+        let spacing = isTightSplit ? DroppySpacing.sm : DroppySpacing.smd
         switch engine.state {
         case .listening:
             HStack(spacing: DroppySpacing.sm) {
-                Text("Listening...")
-                    .droppyWidgetText(.title)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
+                if !isTightSplit {
+                    RecognitionBadgeView(diameter: splitBadgeDiameter, symbolName: "waveform")
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Listening...")
+                        .droppyWidgetText(.title)
+                        .lineLimit(1)
+                    Text(verbatim: engine.inputMode.title)
+                        .droppyWidgetText(.secondary)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
                 LiveAudioWaveformView(
                     levels: Array(engine.waveformLevels.prefix(5)),
                     barWidth: 2.5,
                     barSpacing: 2,
                     minBarHeight: 2.5,
-                    maxBarHeight: 14
+                    maxBarHeight: 16
                 )
             }
         case .matched(let song):
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: song.title)
-                    .droppyWidgetText(.title)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Text(verbatim: song.artist)
-                    .droppyWidgetText(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+            HStack(spacing: spacing) {
+                AlbumArtworkView(
+                    url: song.artworkURL,
+                    side: splitBadgeDiameter,
+                    cornerRadius: DroppyRadius.small
+                )
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: song.title)
+                        .droppyWidgetText(.title)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Text(verbatim: song.artist)
+                        .droppyWidgetText(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         case .noMatch:
-            Text("No match found")
-                .droppyWidgetText(.secondary)
-                .lineLimit(1)
+            HStack(spacing: spacing) {
+                RecognitionBadgeView(diameter: splitBadgeDiameter, isMuted: true, symbolName: "waveform.slash")
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("No match found")
+                        .droppyWidgetText(.title)
+                        .lineLimit(1)
+                    Text(verbatim: engine.inputMode.title)
+                        .droppyWidgetText(.secondary)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         case .error(let error):
-            Text(verbatim: error.title)
-                .droppyWidgetText(.secondary)
-                .lineLimit(1)
+            HStack(spacing: spacing) {
+                RecognitionBadgeView(diameter: splitBadgeDiameter, isMuted: true, symbolName: error.symbolName)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: error.title)
+                        .droppyWidgetText(.title)
+                        .lineLimit(1)
+                    Text(verbatim: error.message)
+                        .droppyWidgetText(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         case .idle:
             if engine.needsShortcutSetup {
-                Text("Setup needed")
-                    .droppyWidgetText(.secondary)
-                    .lineLimit(1)
+                HStack(spacing: spacing) {
+                    RecognitionBadgeView(diameter: splitBadgeDiameter, symbolName: "square.2.layers.3d")
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Setup needed")
+                            .droppyWidgetText(.title)
+                            .lineLimit(1)
+                        Text("Recognize Music shortcut")
+                            .droppyWidgetText(.secondary)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             } else {
-                Text(verbatim: engine.inputMode.title)
-                    .droppyWidgetText(.secondary)
-                    .lineLimit(1)
+                HStack(spacing: spacing) {
+                    RecognitionBadgeView(diameter: splitBadgeDiameter, isMuted: true, symbolName: "waveform")
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Identify a song")
+                            .droppyWidgetText(.title)
+                            .lineLimit(1)
+                        Text(verbatim: engine.inputMode.title)
+                            .droppyWidgetText(.secondary)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         }
     }
 
     @ViewBuilder
     private var splitRecognizeFooter: some View {
-        if engine.state.isListening {
-            Button("Stop") {
+        switch engine.state {
+        case .listening:
+            splitFooterButton("Stop", tone: .neutral) {
                 engine.cancelListening()
             }
-            .buttonStyle(DroppyWashButtonStyle(tone: .neutral))
-        } else if engine.needsShortcutSetup {
-            Button("Set up") {
-                onOpenSettings()
-            }
-            .buttonStyle(DroppyWashButtonStyle(tone: .accent(PrestoPalette.blue)))
-        } else {
-            Button("Listen") {
+        case .matched:
+            splitFooterButton("Listen", tone: .accent(PrestoPalette.blue)) {
                 onStartInPill()
             }
-            .buttonStyle(DroppyWashButtonStyle(tone: .accent(PrestoPalette.blue)))
+        case .noMatch:
+            splitFooterButton("Try again", tone: .accent(PrestoPalette.blue)) {
+                onStartInPill()
+            }
+        case .error(let error):
+            if error.opensDropletSettings {
+                splitFooterButton("Set up", tone: .accent(PrestoPalette.blue)) {
+                    onOpenSettings()
+                }
+            } else if let permission = error.permissionToOpen {
+                splitFooterButton("Settings", tone: .accent(PrestoPalette.blue)) {
+                    engine.openSystemSettings(for: permission)
+                }
+            } else {
+                splitFooterButton("Retry", tone: .accent(PrestoPalette.blue)) {
+                    onStartInPill()
+                }
+            }
+        case .idle:
+            if engine.needsShortcutSetup {
+                splitFooterButton("Set up", tone: .accent(PrestoPalette.blue)) {
+                    onOpenSettings()
+                }
+            } else {
+                splitFooterButton("Listen", tone: .accent(PrestoPalette.blue)) {
+                    onStartInPill()
+                }
+            }
         }
+    }
+
+    private func splitFooterButton(
+        _ title: String,
+        tone: DroppyWashTone,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(title, action: action)
+            .buttonStyle(
+                DroppyWashPillButtonStyle(
+                    height: metrics.controlSize,
+                    tone: tone,
+                    fillsWidth: true,
+                    usesAdaptiveForegrounds: usesAdaptiveForegrounds
+                )
+            )
     }
 
     @ViewBuilder
     private var splitHistoryBody: some View {
         if engine.songHistory.isEmpty {
-            HStack(spacing: DroppySpacing.sm) {
-                RecognitionBadgeView(diameter: 30, isMuted: true, symbolName: "music.note")
+            HStack(spacing: isTightSplit ? DroppySpacing.sm : DroppySpacing.smd) {
+                RecognitionBadgeView(diameter: splitBadgeDiameter, isMuted: true, symbolName: "music.note")
 
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text("No songs yet")
                         .droppyWidgetText(.title)
                         .lineLimit(1)
@@ -479,7 +592,7 @@ struct PrestoShelfWidget: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .center)
+            .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             let isScrollable = engine.songHistory.count > 3
             ScrollView(.vertical) {

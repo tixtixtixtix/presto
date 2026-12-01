@@ -287,7 +287,7 @@ extension PrestoDroplet: ShelfWidgetCompositionProviding {
         case .recognize:
             // Exact header (34) + sectionSpacing (10) + 38pt row = 86pt (zero chin).
             singleHeight = 86
-            splitHeight = 100
+            splitHeight = 108
         case .history:
             switch engine.songHistory.count {
             case 0:

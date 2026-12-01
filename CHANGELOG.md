@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.0.1] - 2026-11-30
+
+- Improved the paired shelf widget layout beside Now Playing on the Home view with a balanced status row, consistent leading badge and artwork presentation across states, and a full-width primary action pill.
+
 ## [1.0.0] - 2026-11-29
 
 - Added song recognition powered by macOS Apple Shortcuts (Recognize Music) with automatic iTunes Search metadata and artwork lookup, plus optional direct Apple ShazamKit streaming capture.
