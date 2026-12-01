@@ -156,20 +156,20 @@ struct RecognitionPillView: View {
                 HStack(spacing: DroppySpacing.xsm) {
                     if error.offersOpenShortcutsApp {
                         compactActionButton(
-                            title: "Setup guide",
-                            systemImage: "book",
+                            title: engine.isInstallingShortcut ? "Installing…" : "Install shortcut",
+                            systemImage: "square.and.arrow.down",
                             tone: .accent(PrestoPalette.blue)
                         ) {
-                            onDismiss()
-                            onOpenSettings()
+                            engine.installShortcut()
                         }
 
                         compactActionButton(
-                            title: "Open Shortcuts",
-                            systemImage: "square.2.layers.3d",
+                            title: "Setup guide",
+                            systemImage: "book",
                             tone: .neutral
                         ) {
-                            _ = engine.openShortcutsApp()
+                            onDismiss()
+                            onOpenSettings()
                         }
                     } else if error.opensDropletSettings {
                         compactActionButton(

@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.0.2] - 2026-12-01
+
+- Restored one-click automatic installation for the `Presto Recognize` macOS Shortcut from Setup and the notch pill, generating and signing a ready-to-import `.shortcut` file that extracts track metadata cleanly while keeping the manual setup fallback.
+
 ## [1.0.1] - 2026-11-30
 
 - Improved the paired shelf widget layout beside Now Playing on the Home view with a balanced status row, consistent leading badge and artwork presentation across states, and a full-width primary action pill.

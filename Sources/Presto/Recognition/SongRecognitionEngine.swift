@@ -76,6 +76,8 @@ public final class SongRecognitionEngine: ObservableObject {
     @Published public private(set) var isShortcutInstalled = false
     @Published public private(set) var isCheckingShortcut = false
     @Published public private(set) var hasCheckedShortcut = false
+    @Published public private(set) var isInstallingShortcut = false
+    @Published public private(set) var shortcutInstallError: String?
     @Published public private(set) var waveformLevels: [CGFloat] = AudioLevelMeter.idleLevels
     @Published public private(set) var lastMatchedSong: MatchedSong?
     @Published public private(set) var songHistory: [MatchedSong] = []
@@ -128,6 +130,7 @@ public final class SongRecognitionEngine: ObservableObject {
     private var timeoutTask: Task<Void, Never>?
     private var waveformFallbackTask: Task<Void, Never>?
     private var shortcutCheckTask: Task<Void, Never>?
+    private var shortcutInstallTask: Task<Void, Never>?
     private var shortcutInstallWatchTask: Task<Void, Never>?
     private var microphoneRefreshTask: Task<Void, Never>?
     private var copiedFeedbackTask: Task<Void, Never>?
@@ -178,8 +181,13 @@ public final class SongRecognitionEngine: ObservableObject {
         stopCaptureAndTasks()
         shortcutCheckTask?.cancel()
         shortcutCheckTask = nil
+        shortcutInstallTask?.cancel()
+        shortcutInstallTask = nil
         shortcutInstallWatchTask?.cancel()
         shortcutInstallWatchTask = nil
+        isInstallingShortcut = false
+        shortcutInstallError = nil
+        ShortcutsRecognitionBridge.cleanupInstallerArtifacts()
         microphoneRefreshTask?.cancel()
         microphoneRefreshTask = nil
         preferencesCancellable?.cancel()
@@ -260,8 +268,11 @@ public final class SongRecognitionEngine: ObservableObject {
             self.hasCheckedShortcut = true
             self.isCheckingShortcut = false
 
-            if installed, case .error(.shortcutSetupRequired) = self.state {
-                self.updateState(.idle)
+            if installed {
+                self.shortcutInstallError = nil
+                if case .error(.shortcutSetupRequired) = self.state {
+                    self.updateState(.idle)
+                }
             }
         }
     }
@@ -270,6 +281,44 @@ public final class SongRecognitionEngine: ObservableObject {
     public func refreshShortcutStatusIfNeeded() {
         guard provider == .appleShortcuts, !hasCheckedShortcut, !isCheckingShortcut else { return }
         refreshShortcutStatus()
+    }
+
+    /// Generates and signs the Presto Recognize `.shortcut` file and opens it in
+    /// Apple Shortcuts so the user can add it with one click, watching for install
+    /// completion so Setup updates automatically.
+    public func installShortcut() {
+        guard !isInstallingShortcut else { return }
+
+        let targetName = shortcutName
+        shortcutInstallTask?.cancel()
+        isInstallingShortcut = true
+        shortcutInstallError = nil
+        host?.feedback.play(.tick)
+
+        shortcutInstallTask = Task { @MainActor [weak self] in
+            do {
+                let signedURL = try await ShortcutsRecognitionBridge.buildSignedShortcutFile(named: targetName)
+                guard let self, !Task.isCancelled else { return }
+
+                let opened = self.host?.workspace.open(signedURL) ?? false
+                self.isInstallingShortcut = false
+
+                if opened {
+                    self.host?.log.info("Opened signed shortcut installer for \"\(targetName)\"")
+                    self.startWatchingForShortcutInstall()
+                } else {
+                    self.shortcutInstallError = "Could not open Apple Shortcuts to add \"\(targetName)\"."
+                    self.host?.feedback.play(.failure)
+                }
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                self.isInstallingShortcut = false
+                self.shortcutInstallError = "Couldn't sign the shortcut automatically — add it in Apple Shortcuts below."
+                self.host?.log.error("Shortcut auto-install failed: \(error.localizedDescription)")
+                self.host?.feedback.play(.failure)
+                _ = self.openShortcutsApp()
+            }
+        }
     }
 
     /// Opens Apple's Shortcuts app through DroppyKit's workspace service and watches
@@ -995,7 +1044,7 @@ public final class SongRecognitionEngine: ObservableObject {
         let expectedName = shortcutName
 
         shortcutInstallWatchTask = Task { @MainActor [weak self] in
-            for _ in 0..<15 {
+            for _ in 0..<30 {
                 do {
                     try await Task.sleep(for: .seconds(2))
                 } catch {
@@ -1007,6 +1056,7 @@ public final class SongRecognitionEngine: ObservableObject {
                 self.isShortcutInstalled = installed
                 self.hasCheckedShortcut = true
                 if installed {
+                    self.shortcutInstallError = nil
                     self.host?.feedback.play(.success)
                     if case .error(.shortcutSetupRequired) = self.state {
                         self.updateState(.idle)

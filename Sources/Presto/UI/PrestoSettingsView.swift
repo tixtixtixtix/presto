@@ -305,42 +305,58 @@ private struct PrestoSettingsAreaBody: View {
             .prestoSettingsRowInsets(extraVertical: 2)
 
             // Step 1: Add shortcut
-            HStack(spacing: 10) {
-                droppyStepCheckmark(completed: isShortcutStepComplete)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 10) {
+                    droppyStepCheckmark(completed: isShortcutStepComplete)
 
-                HStack(spacing: 6) {
-                    Text("Add shortcut")
-                        .font(.body)
-                        .foregroundStyle(.primary)
-                    SettingsInfoTip(
-                        "Create the \"\(engine.shortcutName)\" shortcut in Apple Shortcuts (steps below) so macOS can identify songs for free with no API key."
-                    )
+                    HStack(spacing: 6) {
+                        Text("Add shortcut")
+                            .font(.body)
+                            .foregroundStyle(.primary)
+                        SettingsInfoTip(
+                            "Installs the \"\(engine.shortcutName)\" shortcut into Apple Shortcuts in one click so macOS can identify songs for free with no API key."
+                        )
+                    }
+
+                    Spacer(minLength: 12)
+
+                    HStack(spacing: 8) {
+                        Button {
+                            engine.installShortcut()
+                        } label: {
+                            HStack(spacing: 6) {
+                                if engine.isInstallingShortcut {
+                                    ProgressView()
+                                        .controlSize(.mini)
+                                        .frame(width: 12, height: 12)
+                                } else {
+                                    Image(systemName: "square.and.arrow.down")
+                                        .font(.system(size: 12, weight: .semibold))
+                                }
+                                Text(engine.isInstallingShortcut ? "Installing…" : "Install shortcut")
+                            }
+                        }
+                        .buttonStyle(PrestoSettingsPillButtonStyle())
+                        .disabled(engine.isInstallingShortcut)
+
+                        Button {
+                            engine.refreshShortcutStatus()
+                        } label: {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .buttonStyle(PrestoSettingsCircleButtonStyle())
+                        .disabled(engine.isCheckingShortcut || engine.isInstallingShortcut)
+                        .help("Check shortcut installation")
+                        .accessibilityLabel("Check shortcut installation")
+                    }
                 }
 
-                Spacer(minLength: 12)
-
-                HStack(spacing: 8) {
-                    Button {
-                        _ = engine.openShortcutsApp()
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "square.2.layers.3d")
-                                .font(.system(size: 12, weight: .semibold))
-                            Text("Open Shortcuts")
-                        }
-                    }
-                    .buttonStyle(PrestoSettingsPillButtonStyle())
-
-                    Button {
-                        engine.refreshShortcutStatus()
-                    } label: {
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                            .font(.system(size: 12, weight: .semibold))
-                    }
-                    .buttonStyle(PrestoSettingsCircleButtonStyle())
-                    .disabled(engine.isCheckingShortcut)
-                    .help("Check shortcut installation")
-                    .accessibilityLabel("Check shortcut installation")
+                if let installError = engine.shortcutInstallError, !isShortcutStepComplete {
+                    Text(verbatim: installError)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .padding(.leading, 32)
                 }
             }
             .prestoSettingsRowInsets(extraVertical: 3)
