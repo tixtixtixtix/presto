@@ -3,7 +3,7 @@
 //  Presto
 //
 
-@_weakLinked import DroppyKit
+import DroppyKit
 import Foundation
 
 /// Owns Apple Shortcuts availability checks, one-click `.shortcut` generation/signing,
@@ -96,7 +96,7 @@ final class ShortcutSetupController {
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 self.isInstallingShortcut = false
-                self.shortcutInstallError = "Couldn't sign the shortcut automatically — add it in Apple Shortcuts below."
+                self.shortcutInstallError = "Couldn't sign the shortcut automatically. Add it in Apple Shortcuts below."
                 host?.log.error("Shortcut auto-install failed: \(error.localizedDescription)")
                 host?.feedback.play(.failure)
                 _ = self.openShortcutsApp(provider: .appleShortcuts, expectedName: targetName, host: host)
@@ -118,6 +118,19 @@ final class ShortcutSetupController {
             startWatchingForInstall(expectedName: expectedName, host: host)
         }
         return opened
+    }
+
+    func cancelPendingChecks() {
+        let wasChecking = isCheckingShortcut
+        checkTask?.cancel()
+        checkTask = nil
+        inFlightCheckName = nil
+        isCheckingShortcut = false
+        installWatchTask?.cancel()
+        installWatchTask = nil
+        if wasChecking {
+            onChange?()
+        }
     }
 
     func detach() {

@@ -3,7 +3,7 @@
 //  Presto
 //
 
-@_weakLinked import DroppyKit
+import DroppyKit
 import Foundation
 @preconcurrency import ShazamKit
 
@@ -17,7 +17,6 @@ public struct MatchedSong: Equatable, Codable, Sendable, Identifiable {
     public var artist: String
     public var artworkURL: URL?
     public var appleMusicURL: URL?
-    public var youtubeMusicURL: URL?
     public var webURL: URL?
     public var shazamID: String?
     public var genres: [String]
@@ -29,7 +28,6 @@ public struct MatchedSong: Equatable, Codable, Sendable, Identifiable {
         artist: String,
         artworkURL: URL? = nil,
         appleMusicURL: URL? = nil,
-        youtubeMusicURL: URL? = nil,
         webURL: URL? = nil,
         shazamID: String? = nil,
         genres: [String] = [],
@@ -39,7 +37,6 @@ public struct MatchedSong: Equatable, Codable, Sendable, Identifiable {
         self.artist = artist
         self.artworkURL = artworkURL
         self.appleMusicURL = appleMusicURL
-        self.youtubeMusicURL = youtubeMusicURL
         self.webURL = webURL
         self.shazamID = shazamID
         self.genres = genres
@@ -48,7 +45,7 @@ public struct MatchedSong: Equatable, Codable, Sendable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, artist, artworkURL, appleMusicURL, youtubeMusicURL, webURL, shazamID, genres, matchedAt
+        case id, title, artist, artworkURL, appleMusicURL, webURL, shazamID, genres, matchedAt
     }
 
     public init(from decoder: any Decoder) throws {
@@ -58,7 +55,6 @@ public struct MatchedSong: Equatable, Codable, Sendable, Identifiable {
         artist = try container.decode(String.self, forKey: .artist)
         artworkURL = try container.decodeIfPresent(URL.self, forKey: .artworkURL)
         appleMusicURL = try container.decodeIfPresent(URL.self, forKey: .appleMusicURL)
-        youtubeMusicURL = try container.decodeIfPresent(URL.self, forKey: .youtubeMusicURL)
         webURL = try container.decodeIfPresent(URL.self, forKey: .webURL)
         shazamID = try container.decodeIfPresent(String.self, forKey: .shazamID)
         genres = try container.decodeIfPresent([String].self, forKey: .genres) ?? []
@@ -98,8 +94,7 @@ public struct MatchedSong: Equatable, Codable, Sendable, Identifiable {
     public func directURL(for service: MusicService) -> URL? {
         switch service {
         case .appleMusic: appleMusicURL ?? webURL
-        case .spotify: nil
-        case .youtubeMusic: youtubeMusicURL
+        case .spotify, .youtubeMusic: nil
         }
     }
 

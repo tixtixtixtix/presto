@@ -3,7 +3,7 @@
 //  Presto
 //
 
-@_weakLinked import DroppyKit
+import DroppyKit
 import SwiftUI
 
 /// Input sub-page: default audio input mode picker and hardware microphone selector.
@@ -27,7 +27,7 @@ struct InputSettingsPage: View {
             DropletSettingsCard {
                 settingsUnifiedPickerRow(
                     title: "Audio input mode",
-                    subtitle: "Default audio source for the live notch waveform and native recognition. Syncs live with the in-notch toggle.",
+                    subtitle: "Applies to Apple ShazamKit only. Apple Shortcuts always listens through your Mac's default microphone.",
                     options: AudioInputMode.allCases,
                     accessibilityLabel: "Audio input mode",
                     groupPosition: .only,
@@ -47,7 +47,11 @@ struct InputSettingsPage: View {
         DropletSettingsSection {
             VStack(alignment: .leading, spacing: 2) {
                 settingsSectionHeader("Microphones")
-                if engine.inputMode == .systemAudio {
+                if engine.provider == .appleShortcuts {
+                    Text("Applies to Apple ShazamKit only. Apple Shortcuts always uses your Mac's default microphone.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                } else if engine.inputMode == .systemAudio {
                     Text("Used when audio input mode is set to Microphone.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)

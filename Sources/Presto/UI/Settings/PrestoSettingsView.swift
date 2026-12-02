@@ -4,7 +4,7 @@
 //
 
 import AppKit
-@_weakLinked import DroppyKit
+import DroppyKit
 import SwiftUI
 
 /// Native Droppy Settings pane for Presto presenting the 4-area overview
@@ -45,7 +45,7 @@ struct PrestoSettingsView: View {
                         ) {
                             if area == .setup {
                                 PrestoSetupStatusBadge(
-                                    isCheckingInitial: engine.isCheckingShortcut && !engine.hasCheckedShortcut,
+                                    isCheckingInitial: engine.provider == .appleShortcuts && engine.isCheckingShortcut && !engine.hasCheckedShortcut,
                                     completedStepCount: setupStatus.completedStepCount(for: engine)
                                 )
                             }
@@ -77,7 +77,9 @@ struct PrestoSettingsView: View {
 
     private func refreshOverview() {
         setupStatus.refreshPermissions(from: engine)
-        engine.refreshShortcutStatus()
+        if engine.provider == .appleShortcuts {
+            engine.refreshShortcutStatus()
+        }
     }
 }
 
@@ -158,6 +160,8 @@ private struct PrestoSettingsAreaBody: View {
         setupStatus.refreshPermissions(from: engine)
         currentIdentifyShortcut = engine.currentIdentifySongShortcut()
         engine.refreshMicrophones()
-        engine.refreshShortcutStatus()
+        if engine.provider == .appleShortcuts {
+            engine.refreshShortcutStatus()
+        }
     }
 }

@@ -3,7 +3,7 @@
 //  Presto
 //
 
-@_weakLinked import DroppyKit
+import DroppyKit
 import SwiftUI
 
 /// Setup sub-page: 3-step onboarding checklist, preferred music service picker,
@@ -72,7 +72,7 @@ struct SetupSettingsPage: View {
                     )
                     manualStepLine(
                         number: 3,
-                        text: "Return here and click the refresh button above — Presto automatically fetches album art and opens matched tracks in your chosen music service."
+                        text: "Return here and click the refresh button above. Presto automatically fetches album art and opens matched tracks in your chosen music service."
                     )
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -98,7 +98,7 @@ struct SetupSettingsPage: View {
                     .foregroundStyle(.primary)
                 Spacer(minLength: 8)
                 PrestoSetupStatusBadge(
-                    isCheckingInitial: engine.isCheckingShortcut && !engine.hasCheckedShortcut,
+                    isCheckingInitial: engine.provider == .appleShortcuts && engine.isCheckingShortcut && !engine.hasCheckedShortcut,
                     completedStepCount: setupStatus.completedStepCount(for: engine)
                 )
             }
@@ -108,41 +108,47 @@ struct SetupSettingsPage: View {
                 PrestoSetupStepRow(
                     completed: isShortcutStepComplete,
                     title: "Add shortcut",
-                    infoTip: "Installs the \"\(engine.shortcutName)\" shortcut into Apple Shortcuts in one click so macOS can identify songs for free with no API key."
+                    infoTip: "Generates and signs the \"\(engine.shortcutName)\" shortcut through Apple's signing service so Apple Shortcuts can import it cleanly."
                 ) {
-                    HStack(spacing: 8) {
-                        Button {
-                            engine.installShortcut()
-                        } label: {
-                            HStack(spacing: 6) {
-                                if engine.isInstallingShortcut {
-                                    ProgressView()
-                                        .controlSize(.mini)
-                                        .frame(width: 12, height: 12)
-                                } else {
-                                    Image(systemName: "square.and.arrow.down")
-                                        .font(.system(size: 12, weight: .semibold))
+                    if engine.provider == .appleShortcuts {
+                        HStack(spacing: 8) {
+                            Button {
+                                engine.installShortcut()
+                            } label: {
+                                HStack(spacing: 6) {
+                                    if engine.isInstallingShortcut {
+                                        ProgressView()
+                                            .controlSize(.mini)
+                                            .frame(width: 12, height: 12)
+                                    } else {
+                                        Image(systemName: "square.and.arrow.down")
+                                            .font(.system(size: 12, weight: .semibold))
+                                    }
+                                    Text(engine.isInstallingShortcut ? "Installing…" : "Install shortcut")
                                 }
-                                Text(engine.isInstallingShortcut ? "Installing…" : "Install shortcut")
                             }
-                        }
-                        .buttonStyle(PrestoSettingsButtonStyle.pill())
-                        .disabled(engine.isInstallingShortcut)
+                            .buttonStyle(PrestoSettingsButtonStyle.pill())
+                            .disabled(engine.isInstallingShortcut)
 
-                        Button {
-                            engine.refreshShortcutStatus()
-                        } label: {
-                            Image(systemName: "arrow.triangle.2.circlepath")
-                                .font(.system(size: 12, weight: .semibold))
+                            Button {
+                                engine.refreshShortcutStatus()
+                            } label: {
+                                Image(systemName: "arrow.triangle.2.circlepath")
+                                    .font(.system(size: 12, weight: .semibold))
+                            }
+                            .buttonStyle(PrestoSettingsButtonStyle.circle())
+                            .disabled(engine.isCheckingShortcut || engine.isInstallingShortcut)
+                            .help("Check shortcut installation")
+                            .accessibilityLabel("Check shortcut installation")
                         }
-                        .buttonStyle(PrestoSettingsButtonStyle.circle())
-                        .disabled(engine.isCheckingShortcut || engine.isInstallingShortcut)
-                        .help("Check shortcut installation")
-                        .accessibilityLabel("Check shortcut installation")
+                    } else {
+                        Text("Apple Shortcuts only")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 }
 
-                if let installError = engine.shortcutInstallError, !isShortcutStepComplete {
+                if engine.provider == .appleShortcuts, let installError = engine.shortcutInstallError, !isShortcutStepComplete {
                     Text(verbatim: installError)
                         .font(.caption)
                         .foregroundStyle(.orange)
@@ -152,9 +158,9 @@ struct SetupSettingsPage: View {
             .prestoSettingsRowInsets(extraVertical: 3)
 
             PrestoSetupStepRow(
-                completed: setupStatus.isAudioPermissionReady,
+                completed: setupStatus.isAudioPermissionStepComplete(for: engine),
                 title: "Audio access",
-                infoTip: "Grant Microphone or Screen and system audio access so Presto can listen and drive the live notch waveform."
+                infoTip: "Required for Apple ShazamKit (Microphone or Screen and system audio). Apple Shortcuts listens directly through your Mac's default microphone."
             ) {
                 setupPermissionsStepButton
             }
@@ -186,7 +192,11 @@ struct SetupSettingsPage: View {
 
     @ViewBuilder
     private var setupPermissionsStepButton: some View {
-        if setupStatus.isAudioPermissionReady {
+        if engine.provider == .appleShortcuts {
+            Text("ShazamKit only")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        } else if setupStatus.isAudioPermissionReady {
             PrestoSettingsActionButton(title: "Check", systemImage: "checkmark.shield.fill") {
                 setupStatus.refreshPermissions(from: engine)
             }

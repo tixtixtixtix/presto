@@ -6,8 +6,7 @@
 import Foundation
 
 /// Pure, testable store for recently matched songs: newest-first ordering,
-/// deduplication by Shazam ID or normalized title+artist, capped capacity, and
-/// enriched-URL caching.
+/// deduplication by Shazam ID or normalized title+artist, and capped capacity.
 @MainActor
 public final class SongHistoryStore {
     public static let defaultMaxCount = 40
@@ -59,38 +58,6 @@ public final class SongHistoryStore {
             items.removeLast(items.count - maxCount)
         }
         lastMatchedSong = song
-    }
-
-    /// Returns a cached copy of `song` that already carries a resolved YouTube Music URL, if any.
-    public func latestCachedSong(matching song: MatchedSong, currentMatch: MatchedSong? = nil) -> MatchedSong {
-        if let currentMatch, currentMatch.id == song.id, currentMatch.youtubeMusicURL != nil {
-            return currentMatch
-        }
-        if let last = lastMatchedSong, last.id == song.id, last.youtubeMusicURL != nil {
-            return last
-        }
-        if let saved = items.first(where: { $0.id == song.id && $0.youtubeMusicURL != nil }) {
-            return saved
-        }
-        return song
-    }
-
-    /// Updates matching entries in `lastMatchedSong` and `items`.
-    /// Returns flags indicating which persisted keys changed.
-    @discardableResult
-    public func updateCachedSong(_ updated: MatchedSong) -> (updatedLast: Bool, updatedHistory: Bool) {
-        var updatedLast = false
-        var updatedHistory = false
-
-        if lastMatchedSong?.id == updated.id {
-            lastMatchedSong = updated
-            updatedLast = true
-        }
-        if let index = items.firstIndex(where: { $0.id == updated.id }) {
-            items[index] = updated
-            updatedHistory = true
-        }
-        return (updatedLast, updatedHistory)
     }
 
     public func clear() {

@@ -33,7 +33,7 @@ public enum MusicService: String, CaseIterable, Identifiable, Codable, Sendable 
         case .spotify:
             "Opens matched tracks in Spotify search for quick playback."
         case .youtubeMusic:
-            "Finds and opens the top matching track directly in YouTube Music."
+            "Opens matched tracks in YouTube Music search for quick playback."
         }
     }
 

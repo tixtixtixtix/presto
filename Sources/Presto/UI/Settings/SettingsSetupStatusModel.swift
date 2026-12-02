@@ -3,7 +3,7 @@
 //  Presto
 //
 
-@_weakLinked import DroppyKit
+import DroppyKit
 import Observation
 
 /// Shared setup-progress and audio-permission status used by both the main
@@ -22,10 +22,14 @@ final class SettingsSetupStatusModel {
         engine.provider == .shazamKit || engine.isShortcutInstalled
     }
 
+    func isAudioPermissionStepComplete(for engine: SongRecognitionEngine) -> Bool {
+        engine.provider == .appleShortcuts || isAudioPermissionReady
+    }
+
     func completedStepCount(for engine: SongRecognitionEngine) -> Int {
         var count = 0
         if isShortcutStepComplete(for: engine) { count += 1 }
-        if isAudioPermissionReady { count += 1 }
+        if isAudioPermissionStepComplete(for: engine) { count += 1 }
         if engine.lastMatchedSong != nil { count += 1 }
         return count
     }

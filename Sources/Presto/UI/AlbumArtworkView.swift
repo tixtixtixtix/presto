@@ -3,7 +3,7 @@
 //  Presto
 //
 
-@_weakLinked import DroppyKit
+import DroppyKit
 import SwiftUI
 
 /// Rounded-square album artwork dynamically fetched from ShazamKit's

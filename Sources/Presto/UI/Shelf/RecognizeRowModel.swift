@@ -3,7 +3,7 @@
 //  Presto
 //
 
-@_weakLinked import DroppyKit
+import DroppyKit
 import Foundation
 
 /// Unified presentation model for the shelf widget's Recognize tab across both
@@ -28,22 +28,33 @@ struct RecognizeRowModel: Equatable {
     let leading: Leading
     let title: String
     let subtitle: String
-    let showsWaveform: Bool
+    let showsLiveWaveform: Bool
+    let showsAmbientWaveform: Bool
     let actionTitle: String
     let action: Action
 
+    var showsAnyWaveform: Bool {
+        showsLiveWaveform || showsAmbientWaveform
+    }
+
     init(
         state: RecognitionState,
+        provider: RecognitionProvider,
         inputMode: AudioInputMode,
         needsShortcutSetup: Bool,
         isSplit: Bool
     ) {
+        let sourceTitle = provider == .appleShortcuts ? "Microphone" : inputMode.title
+
         switch state {
         case .listening:
             leading = .badge(symbol: "waveform", isMuted: false)
             title = "Listening..."
-            subtitle = inputMode.title
-            showsWaveform = true
+            subtitle = provider == .appleShortcuts
+                ? (isSplit ? "Microphone" : "Apple Shortcuts · Mic")
+                : inputMode.title
+            showsLiveWaveform = provider == .shazamKit
+            showsAmbientWaveform = provider == .appleShortcuts
             actionTitle = "Stop"
             action = .stopListening
 
@@ -51,15 +62,17 @@ struct RecognizeRowModel: Equatable {
             leading = .artwork(song.artworkURL)
             title = song.title
             subtitle = song.artist
-            showsWaveform = false
+            showsLiveWaveform = false
+            showsAmbientWaveform = false
             actionTitle = "Listen"
             action = .startListening
 
         case .noMatch:
             leading = .badge(symbol: "waveform.slash", isMuted: true)
             title = "No match found"
-            subtitle = isSplit ? inputMode.title : "Source: \(inputMode.title)"
-            showsWaveform = false
+            subtitle = isSplit ? sourceTitle : "Source: \(sourceTitle)"
+            showsLiveWaveform = false
+            showsAmbientWaveform = false
             actionTitle = "Try again"
             action = .startListening
 
@@ -67,7 +80,8 @@ struct RecognizeRowModel: Equatable {
             leading = .badge(symbol: error.symbolName, isMuted: true)
             title = error.title
             subtitle = error.message
-            showsWaveform = false
+            showsLiveWaveform = false
+            showsAmbientWaveform = false
             if error.opensDropletSettings {
                 actionTitle = "Set up"
                 action = .openSettings
@@ -84,14 +98,16 @@ struct RecognizeRowModel: Equatable {
                 leading = .badge(symbol: "square.2.layers.3d", isMuted: false)
                 title = isSplit ? "Setup needed" : "Quick setup needed"
                 subtitle = isSplit ? "Recognize Music shortcut" : "Add the free macOS Recognize Music shortcut"
-                showsWaveform = false
+                showsLiveWaveform = false
+                showsAmbientWaveform = false
                 actionTitle = "Set up"
                 action = .openSettings
             } else {
                 leading = .badge(symbol: "waveform", isMuted: isSplit)
                 title = "Identify a song"
-                subtitle = isSplit ? inputMode.title : "Listening via \(inputMode.title)"
-                showsWaveform = false
+                subtitle = isSplit ? sourceTitle : "Listening via \(sourceTitle)"
+                showsLiveWaveform = false
+                showsAmbientWaveform = false
                 actionTitle = "Listen"
                 action = .startListening
             }

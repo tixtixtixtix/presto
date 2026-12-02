@@ -3,7 +3,7 @@
 //  Presto
 //
 
-@_weakLinked import DroppyKit
+import DroppyKit
 import SwiftUI
 
 /// Interactive notch / Dynamic Island pill surface presenting Presto's
@@ -69,21 +69,31 @@ struct RecognitionPillView: View {
                     .foregroundStyle(AdaptiveColors.notchSurfacePrimaryText)
                     .lineLimit(1)
 
-                inputModeToggleButton
+                sourceDetailControl
             }
             .layoutPriority(1)
 
             Spacer(minLength: DroppySpacing.xs)
 
             HStack(spacing: DroppySpacing.md) {
-                LiveAudioWaveformView(
-                    meterState: engine.waveformState,
-                    tint: PrestoPalette.blue,
-                    barWidth: 3,
-                    barSpacing: 2.5,
-                    minBarHeight: 3,
-                    maxBarHeight: 40
-                )
+                if engine.provider == .shazamKit {
+                    LiveAudioWaveformView(
+                        meterState: engine.waveformState,
+                        tint: PrestoPalette.blue,
+                        barWidth: 3,
+                        barSpacing: 2.5,
+                        minBarHeight: 3,
+                        maxBarHeight: 40
+                    )
+                } else {
+                    AmbientListeningWaveformView(
+                        tint: PrestoPalette.blue,
+                        barWidth: 3,
+                        barSpacing: 2.5,
+                        minBarHeight: 3,
+                        maxBarHeight: 40
+                    )
+                }
 
                 cancelCircleButton(tone: .accent(PrestoPalette.blue)) {
                     engine.cancelListening()
@@ -148,7 +158,7 @@ struct RecognitionPillView: View {
             title: "No match found",
             titleFont: .system(size: 14, weight: .medium)
         ) {
-            inputModeToggleButton
+            sourceDetailControl
         } trailing: {
             retryAndDismissControls
         }
@@ -184,7 +194,9 @@ struct RecognitionPillView: View {
                         onDismiss()
                         onOpenSettings()
                     }
-                    inputModeToggleButton
+                    if engine.provider == .shazamKit {
+                        inputModeToggleButton
+                    }
                 } else if let permission = error.permissionToOpen {
                     compactActionButton(
                         title: "Open System Settings",
@@ -193,7 +205,9 @@ struct RecognitionPillView: View {
                     ) {
                         engine.openSystemSettings(for: permission)
                     }
-                    inputModeToggleButton
+                    if engine.provider == .shazamKit {
+                        inputModeToggleButton
+                    }
                 } else {
                     Text(verbatim: error.message)
                         .font(.system(size: 11))
@@ -201,7 +215,9 @@ struct RecognitionPillView: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .help(error.message)
-                    inputModeToggleButton
+                    if engine.provider == .shazamKit {
+                        inputModeToggleButton
+                    }
                 }
             }
         } trailing: {
@@ -217,7 +233,7 @@ struct RecognitionPillView: View {
             title: "Identify a song",
             titleFont: .system(size: 15, weight: .medium)
         ) {
-            inputModeToggleButton
+            sourceDetailControl
         } trailing: {
             Button {
                 engine.startListening()
@@ -277,6 +293,28 @@ struct RecognitionPillView: View {
     }
 
     // MARK: - Droppy Wash Controls
+
+    @ViewBuilder
+    private var sourceDetailControl: some View {
+        if engine.provider == .shazamKit {
+            inputModeToggleButton
+        } else {
+            shortcutsMicPill
+        }
+    }
+
+    private var shortcutsMicPill: some View {
+        Button {} label: {
+            HStack(spacing: DroppySpacing.xs) {
+                Image(systemName: AudioInputMode.microphone.systemImage)
+                Text(verbatim: AudioInputMode.microphone.shortTitle)
+            }
+        }
+        .buttonStyle(DroppyWashPillButtonStyle(height: DroppyWashSize.row, tone: .neutral))
+        .disabled(true)
+        .help("Apple Shortcuts always listens through your Mac's microphone. Input choice applies to Apple ShazamKit only.")
+        .accessibilityLabel("Audio input: Microphone. Input choice applies to Apple ShazamKit only.")
+    }
 
     private var inputModeToggleButton: some View {
         Button {

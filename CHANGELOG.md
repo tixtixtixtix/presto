@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.4] - 2026-12-02
+
+- Raised `minAppVersion` to `17.0.0` for DroppyKit `1.30.0` compatibility and dropped `@_weakLinked` from `DroppyKit` imports so `minAPI` checks are strictly enforced.
+- Removed the internal YouTube Music search API lookup in favor of direct `music.youtube.com` search URLs.
+- Moved `AVAudioEngine` and Core Audio process tap startup and teardown onto dedicated serial queues off the main actor so the notch never stalls.
+- Stopped opening the microphone or system audio tap in Apple Shortcuts mode, added an animated synthetic listening waveform across the notch pill, shelf widget, live activity, and Command Center, kept a non-interactive `Mic` indicator pill in the notch, and clarified that input selection applies to Apple ShazamKit only.
+- Scoped `/usr/bin/shortcuts list` checks to Apple Shortcuts mode only, documented Apple's shortcut signing step in `README.md`, and replaced em dashes in UI text.
+
 ## [1.0.3] - 2026-12-01
 
 - Adopted Droppy's native 28pt Liquid Glass tab bar (`DropletGlassTabBar`, DroppyKit 1.30.0) on the shelf widget with hover tooltips and a soft blur-fade page transition between Recognize and History.

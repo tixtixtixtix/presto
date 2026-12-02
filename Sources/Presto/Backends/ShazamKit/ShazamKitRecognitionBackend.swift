@@ -5,7 +5,7 @@
 
 @preconcurrency import AVFoundation
 import CoreAudio
-@_weakLinked import DroppyKit
+import DroppyKit
 import Foundation
 @preconcurrency import ShazamKit
 
@@ -78,6 +78,9 @@ final class ShazamKitRecognitionBackend: RecognitionBackend {
                 host: context.host,
                 onBuffer: bufferHandler
             )
+        } catch is CancellationError {
+            stop()
+            throw RecognitionBackendFailure.cancelled
         } catch let error as SystemAudioCapturer.CaptureError {
             stop()
             switch error {

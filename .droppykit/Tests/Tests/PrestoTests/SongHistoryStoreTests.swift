@@ -33,19 +33,14 @@ struct SongHistoryStoreTests {
         #expect(store.items.map(\.id) == ["5", "4", "3"])
     }
 
-    @Test("Updates cached YouTube Music URL across history and lastMatchedSong")
-    func updatesCachedSong() throws {
+    @Test("Clears history and lastMatchedSong")
+    func clearsHistory() {
         let store = SongHistoryStore()
-        var song = MatchedSong(id: "song-1", title: "Voyager", artist: "Daft Punk")
+        let song = MatchedSong(id: "song-1", title: "Voyager", artist: "Daft Punk")
         store.record(song)
 
-        let ytURL = try #require(URL(string: "https://music.youtube.com/watch?v=voyager99"))
-        song.youtubeMusicURL = ytURL
-        let result = store.updateCachedSong(song)
-
-        #expect(result.updatedLast)
-        #expect(result.updatedHistory)
-        #expect(store.latestCachedSong(matching: MatchedSong(id: "song-1", title: "Voyager", artist: "Daft Punk")).youtubeMusicURL == ytURL)
+        #expect(store.items == [song])
+        #expect(store.lastMatchedSong == song)
 
         store.clear()
         #expect(store.items.isEmpty)

@@ -5,7 +5,7 @@
 
 @preconcurrency import AVFoundation
 import CoreAudio
-@_weakLinked import DroppyKit
+import DroppyKit
 import Foundation
 
 /// Normalized outcome returned by any `RecognitionBackend`.
@@ -25,7 +25,6 @@ public enum RecognitionBackendFailure: Error, Equatable, Sendable {
 struct RecognitionRunContext {
     let inputMode: AudioInputMode
     let shortcutName: String
-    let musicService: MusicService
     let preferredMicrophoneDeviceID: AudioDeviceID?
     let isShortcutKnownInstalled: Bool
     let host: DropletHost?
@@ -82,7 +81,7 @@ final class AudioCaptureController {
         stop()
         switch mode {
         case .microphone:
-            try startMicrophone(preferredDeviceID: preferredDeviceID, host: host, onBuffer: onBuffer)
+            try await startMicrophone(preferredDeviceID: preferredDeviceID, host: host, onBuffer: onBuffer)
         case .systemAudio:
             try await systemAudioCapturer.start(onBuffer: onBuffer)
         }
@@ -107,16 +106,18 @@ final class AudioCaptureController {
         preferredDeviceID: AudioDeviceID?,
         host: DropletHost?,
         onBuffer: @escaping MicrophoneAudioCapturer.BufferHandler
-    ) throws {
+    ) async throws {
         if let deviceID = preferredDeviceID, deviceID != kAudioObjectUnknown {
             do {
-                try microphoneCapturer.start(deviceID: deviceID, onBuffer: onBuffer)
+                try await microphoneCapturer.start(deviceID: deviceID, onBuffer: onBuffer)
                 return
+            } catch is CancellationError {
+                throw CancellationError()
             } catch {
                 host?.log.notice("Selected microphone unavailable (\(error.localizedDescription)); falling back to system default.")
                 microphoneCapturer.stop()
             }
         }
-        try microphoneCapturer.start(deviceID: nil, onBuffer: onBuffer)
+        try await microphoneCapturer.start(deviceID: nil, onBuffer: onBuffer)
     }
 }

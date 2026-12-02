@@ -3,26 +3,18 @@
 //  Presto
 //
 
-@preconcurrency import AVFoundation
-import CoreAudio
-@_weakLinked import DroppyKit
+import DroppyKit
 import Foundation
 
 /// Apple Shortcuts recognition backend: runs the user's `Recognize Music`
-/// shortcut via `/usr/bin/shortcuts`, drives a best-effort live audio waveform
-/// in parallel, and enriches matched metadata via `SongEnrichmentPipeline`.
+/// shortcut via `/usr/bin/shortcuts` and enriches matched metadata via
+/// `SongEnrichmentPipeline`. The Shortcut always listens through macOS's
+/// microphone directly, so this backend does not open local audio capture.
 @MainActor
 final class ShortcutsRecognitionBackend: RecognitionBackend {
     let provider: RecognitionProvider = .appleShortcuts
 
     private static let runTimeout: Duration = .seconds(25)
-
-    private let audioCapture: AudioCaptureController
-    private var activeMeterToken: UUID?
-
-    init(audioCapture: AudioCaptureController) {
-        self.audioCapture = audioCapture
-    }
 
     func recognize(
         context: RecognitionRunContext,
@@ -40,16 +32,6 @@ final class ShortcutsRecognitionBackend: RecognitionBackend {
                 throw RecognitionBackendFailure.error(.shortcutSetupRequired(trimmedName))
             }
         }
-
-        // Start best-effort local audio capture purely for the live notch waveform.
-        // Never block recognition if Droppy itself doesn't have mic/screen permission.
-        await startWaveformMeter(
-            mode: context.inputMode,
-            preferredDeviceID: context.preferredMicrophoneDeviceID,
-            host: context.host,
-            onWaveformLevels: onWaveformLevels
-        )
-        defer { stop() }
 
         try Task.checkCancellation()
 
@@ -90,10 +72,7 @@ final class ShortcutsRecognitionBackend: RecognitionBackend {
 
         let enrichedSong: MatchedSong
         if context.host?.isGranted(.networkClient) ?? true {
-            enrichedSong = await context.enrichment.enrichShortcutsMatch(
-                rawSong,
-                preferredService: context.musicService
-            )
+            enrichedSong = await context.enrichment.enrichShortcutsMatch(rawSong)
         } else {
             enrichedSong = rawSong
         }
@@ -102,74 +81,5 @@ final class ShortcutsRecognitionBackend: RecognitionBackend {
         return .matched(enrichedSong)
     }
 
-    func hotSwapInput(
-        mode: AudioInputMode,
-        preferredDeviceID: AudioDeviceID?,
-        host: DropletHost?,
-        onWaveformLevels: @escaping @MainActor ([CGFloat]) -> Void
-    ) async -> Bool {
-        await startWaveformMeter(
-            mode: mode,
-            preferredDeviceID: preferredDeviceID,
-            host: host,
-            onWaveformLevels: onWaveformLevels
-        )
-        return true
-    }
-
-    func stop() {
-        activeMeterToken = nil
-        audioCapture.stop()
-    }
-
-    private func startWaveformMeter(
-        mode: AudioInputMode,
-        preferredDeviceID: AudioDeviceID?,
-        host: DropletHost?,
-        onWaveformLevels: @escaping @MainActor ([CGFloat]) -> Void
-    ) async {
-        audioCapture.stop()
-        let token = UUID()
-        activeMeterToken = token
-
-        let canCapture: Bool
-        switch mode {
-        case .microphone:
-            canCapture = host.map {
-                $0.isGranted(.microphone) && $0.permissions.status(for: .microphone) == .granted
-            } ?? true
-        case .systemAudio:
-            canCapture = host?.isGranted(.screenCapture) ?? true
-        }
-
-        guard canCapture else {
-            onWaveformLevels(AudioLevelMeter.idleLevels)
-            return
-        }
-
-        let meter = audioCapture.levelMeter
-        let handler: @Sendable (AVAudioPCMBuffer, AVAudioTime?) -> Void = { [weak self] buffer, _ in
-            if let levels = meter.process(buffer: buffer) {
-                Task { @MainActor [weak self] in
-                    guard let self, self.activeMeterToken == token else { return }
-                    onWaveformLevels(levels)
-                }
-            }
-        }
-
-        do {
-            try await audioCapture.startCapture(
-                mode: mode,
-                preferredDeviceID: preferredDeviceID,
-                host: host,
-                onBuffer: handler
-            )
-            if activeMeterToken != token {
-                audioCapture.stop()
-            }
-        } catch {
-            audioCapture.stop()
-            onWaveformLevels(AudioLevelMeter.idleLevels)
-        }
-    }
+    func stop() {}
 }

@@ -3,7 +3,7 @@
 //  Presto
 //
 
-@_weakLinked import DroppyKit
+import DroppyKit
 import SwiftUI
 
 /// Command Center detail content for Presto's menu bar extra tile.
@@ -22,7 +22,7 @@ struct PrestoMenuBarView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(AdaptiveColors.primaryTextAuto)
                         .lineLimit(1)
-                    Text(verbatim: engine.inputMode.title)
+                    Text(verbatim: engine.provider == .shazamKit ? engine.inputMode.title : "Apple Shortcuts · Mic")
                         .font(.system(size: 11))
                         .foregroundStyle(AdaptiveColors.secondaryTextAuto)
                         .lineLimit(1)
@@ -52,30 +52,45 @@ struct PrestoMenuBarView: View {
             }
 
             if engine.state.isListening {
-                HStack {
-                    LiveAudioWaveformView(
-                        meterState: engine.waveformState,
-                        tint: PrestoPalette.blue,
-                        barWidth: 3,
-                        barSpacing: 2.5,
-                        minBarHeight: 3,
-                        maxBarHeight: 32
-                    )
-                    Spacer(minLength: 0)
-                    Button {
-                        withAnimation(DroppyAnimation.state) {
-                            engine.toggleInputMode(restartIfActive: true)
+                HStack(spacing: DroppySpacing.sm) {
+                    if engine.provider == .shazamKit {
+                        LiveAudioWaveformView(
+                            meterState: engine.waveformState,
+                            tint: PrestoPalette.blue,
+                            barWidth: 3,
+                            barSpacing: 2.5,
+                            minBarHeight: 3,
+                            maxBarHeight: 32
+                        )
+                        Spacer(minLength: 0)
+                        Button {
+                            withAnimation(DroppyAnimation.state) {
+                                engine.toggleInputMode(restartIfActive: true)
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: engine.inputMode.toggled.systemImage)
+                                    .contentTransition(.symbolEffect(.replace))
+                                Text(verbatim: engine.inputMode.toggled.shortTitle)
+                            }
+                            .font(.system(size: 11, weight: .medium))
                         }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: engine.inputMode.toggled.systemImage)
-                                .contentTransition(.symbolEffect(.replace))
-                            Text(verbatim: engine.inputMode.toggled.shortTitle)
-                        }
-                        .font(.system(size: 11, weight: .medium))
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    } else {
+                        AmbientListeningWaveformView(
+                            tint: PrestoPalette.blue,
+                            barWidth: 3,
+                            barSpacing: 2.5,
+                            minBarHeight: 3,
+                            maxBarHeight: 32
+                        )
+                        Spacer(minLength: 0)
+                        Text("Listening via Apple Shortcuts...")
+                            .font(.system(size: 11))
+                            .foregroundStyle(AdaptiveColors.secondaryTextAuto)
+                            .lineLimit(1)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
                 }
             }
 
@@ -127,17 +142,25 @@ struct PrestoMenuBarView: View {
             }
 
             HStack(spacing: DroppySpacing.xsm) {
-                ForEach(AudioInputMode.allCases) { mode in
-                    Button {
-                        engine.setInputMode(mode, restartIfActive: engine.state.isListening)
-                    } label: {
-                        Label(mode.shortTitle, systemImage: mode.systemImage)
-                            .font(.system(size: 11, weight: .medium))
-                            .frame(maxWidth: .infinity)
+                if engine.provider == .shazamKit {
+                    ForEach(AudioInputMode.allCases) { mode in
+                        Button {
+                            engine.setInputMode(mode, restartIfActive: engine.state.isListening)
+                        } label: {
+                            Label(mode.shortTitle, systemImage: mode.systemImage)
+                                .font(.system(size: 11, weight: .medium))
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(engine.inputMode == mode ? PrestoPalette.blue : nil)
+                        .controlSize(.small)
                     }
-                    .buttonStyle(.bordered)
-                    .tint(engine.inputMode == mode ? PrestoPalette.blue : nil)
-                    .controlSize(.small)
+                } else {
+                    Label("Mic only (ShazamKit for input choice)", systemImage: "mic.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(AdaptiveColors.secondaryTextAuto)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
                 Button {

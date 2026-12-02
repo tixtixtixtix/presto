@@ -3,7 +3,7 @@
 //  Presto
 //
 
-@_weakLinked import DroppyKit
+import DroppyKit
 import SwiftUI
 
 /// Shelf widget composition for Presto:
@@ -57,6 +57,7 @@ struct PrestoShelfWidget: View {
     private func compositionBody(isSplit: Bool) -> some View {
         let model = RecognizeRowModel(
             state: engine.state,
+            provider: engine.provider,
             inputMode: engine.inputMode,
             needsShortcutSetup: engine.needsShortcutSetup,
             isSplit: isSplit
@@ -228,27 +229,29 @@ struct PrestoShelfWidget: View {
 
     private var trailingHeaderControls: some View {
         HStack(spacing: metrics.controlSpacing) {
-            if engine.selectedWidgetTab == .recognize || !engine.songHistory.isEmpty {
-                let isHistoryClear = engine.selectedWidgetTab == .history
-                let symbolName = isHistoryClear ? "trash" : engine.inputMode.systemImage
-                let helpText = isHistoryClear
-                    ? "Clear song history"
-                    : "Input: \(engine.inputMode.title). Click to switch to \(engine.inputMode.toggled.title)"
-
-                Button {
-                    if isHistoryClear {
+            if engine.selectedWidgetTab == .history {
+                if !engine.songHistory.isEmpty {
+                    Button {
                         confirmClearHistory()
-                    } else {
-                        withAnimation(DroppyAnimation.state) {
-                            engine.toggleInputMode(restartIfActive: true)
-                        }
+                    } label: {
+                        Image(systemName: "trash")
+                            .contentTransition(.symbolEffect(.replace))
+                    }
+                    .help("Clear song history")
+                    .accessibilityLabel("Clear history")
+                    .transition(.opacity)
+                }
+            } else if engine.provider == .shazamKit {
+                Button {
+                    withAnimation(DroppyAnimation.state) {
+                        engine.toggleInputMode(restartIfActive: true)
                     }
                 } label: {
-                    Image(systemName: symbolName)
+                    Image(systemName: engine.inputMode.systemImage)
                         .contentTransition(.symbolEffect(.replace))
                 }
-                .help(helpText)
-                .accessibilityLabel(isHistoryClear ? "Clear history" : engine.inputMode.title)
+                .help("Input: \(engine.inputMode.title). Click to switch to \(engine.inputMode.toggled.title)")
+                .accessibilityLabel(engine.inputMode.title)
                 .transition(.opacity)
             }
         }
@@ -260,10 +263,10 @@ struct PrestoShelfWidget: View {
 
     private func recognizeRow(model: RecognizeRowModel, isSplit: Bool) -> some View {
         let spacing: CGFloat = isSplit
-            ? (model.showsWaveform || isTightSplit ? DroppySpacing.sm : DroppySpacing.smd)
+            ? (model.showsAnyWaveform || isTightSplit ? DroppySpacing.sm : DroppySpacing.smd)
             : DroppySpacing.md
         let leadingSize: CGFloat = isSplit ? splitBadgeDiameter : 38
-        let hideLeading = isSplit && isTightSplit && model.showsWaveform
+        let hideLeading = isSplit && isTightSplit && model.showsAnyWaveform
 
         return HStack(spacing: spacing) {
             if !hideLeading {
@@ -287,7 +290,7 @@ struct PrestoShelfWidget: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if model.showsWaveform {
+            if model.showsLiveWaveform {
                 LiveAudioWaveformView(
                     meterState: engine.waveformState,
                     maxBars: isSplit ? 5 : AudioLevelMeter.barCount,
@@ -295,6 +298,15 @@ struct PrestoShelfWidget: View {
                     barSpacing: isSplit ? 2 : 2.5,
                     minBarHeight: isSplit ? 2.5 : 3,
                     maxBarHeight: isSplit ? (isTightSplit ? 28 : 32) : 36
+                )
+            } else if model.showsAmbientWaveform {
+                AmbientListeningWaveformView(
+                    maxBars: isSplit ? 5 : AudioLevelMeter.barCount,
+                    barWidth: isSplit ? 2.5 : 3,
+                    barSpacing: isSplit ? 2 : 2.5,
+                    minBarHeight: isSplit ? 2.5 : 3,
+                    maxBarHeight: isSplit ? (isTightSplit ? 28 : 32) : 36,
+                    useWidgetTimeline: true
                 )
             }
 

@@ -4,7 +4,7 @@
 //
 
 import Combine
-@_weakLinked import DroppyKit
+import DroppyKit
 import Foundation
 
 /// Typed preference keys and read/write/sync helpers backed by `DropletPreferencesService`.

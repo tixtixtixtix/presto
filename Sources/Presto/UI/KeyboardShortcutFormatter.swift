@@ -6,7 +6,7 @@
 
 import AppKit
 import Carbon.HIToolbox
-@_weakLinked import DroppyKit
+import DroppyKit
 import Foundation
 
 /// Formats a `DropletKeyboardShortcut` (virtual key code + AppKit modifier mask)

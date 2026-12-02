@@ -31,11 +31,107 @@ final class MicrophoneAudioCapturer: @unchecked Sendable {
         }
     }
 
-    private let activeEngine = OSAllocatedUnfairLock<AVAudioEngine?>(initialState: nil)
+    private struct State: @unchecked Sendable {
+        var generation: UInt64 = 0
+        var engine: AVAudioEngine?
+    }
 
-    func start(deviceID: AudioDeviceID? = nil, onBuffer: @escaping BufferHandler) throws {
+    private struct EngineBox: @unchecked Sendable {
+        let engine: AVAudioEngine
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
+    private let captureQueue = DispatchQueue(
+        label: "app.getdroppy.droplet.presto.microphone-capture",
+        qos: .userInitiated
+    )
+
+    func start(deviceID: AudioDeviceID? = nil, onBuffer: @escaping BufferHandler) async throws {
+        try Task.checkCancellation()
+
+        let (token, previousEngine) = state.withLockUnchecked { current -> (UInt64, EngineBox?) in
+            current.generation &+= 1
+            let previous = current.engine.map(EngineBox.init)
+            current.engine = nil
+            return (current.generation, previous)
+        }
+
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                captureQueue.async { [weak self] in
+                    if let previousEngine {
+                        Self.tearDown(previousEngine.engine)
+                    }
+
+                    guard let self else {
+                        continuation.resume(throwing: CancellationError())
+                        return
+                    }
+
+                    guard self.state.withLockUnchecked({ $0.generation == token }) else {
+                        continuation.resume(throwing: CancellationError())
+                        return
+                    }
+
+                    do {
+                        let engine = try Self.createAndStartEngine(deviceID: deviceID, onBuffer: onBuffer)
+                        let shouldKeep = self.state.withLockUnchecked { current -> Bool in
+                            guard current.generation == token else { return false }
+                            current.engine = engine
+                            return true
+                        }
+
+                        if !shouldKeep {
+                            Self.tearDown(engine)
+                            continuation.resume(throwing: CancellationError())
+                            return
+                        }
+
+                        continuation.resume(returning: ())
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
+                }
+            }
+        } onCancel: {
+            let engineToStop = self.state.withLockUnchecked { current -> EngineBox? in
+                guard current.generation == token else { return nil }
+                current.generation &+= 1
+                let existing = current.engine.map(EngineBox.init)
+                current.engine = nil
+                return existing
+            }
+
+            if let engineToStop {
+                self.captureQueue.async {
+                    Self.tearDown(engineToStop.engine)
+                }
+            }
+        }
+    }
+
+    func stop() {
+        let engineToStop = state.withLockUnchecked { current -> EngineBox? in
+            current.generation &+= 1
+            let existing = current.engine.map(EngineBox.init)
+            current.engine = nil
+            return existing
+        }
+
+        guard let engineToStop else { return }
+        captureQueue.async {
+            Self.tearDown(engineToStop.engine)
+        }
+    }
+
+    deinit {
         stop()
+    }
 
+    private static func createAndStartEngine(
+        deviceID: AudioDeviceID?,
+        onBuffer: @escaping BufferHandler
+    ) throws -> AVAudioEngine {
         let engine = AVAudioEngine()
         let inputNode = engine.inputNode
 
@@ -120,23 +216,12 @@ final class MicrophoneAudioCapturer: @unchecked Sendable {
             throw error
         }
 
-        activeEngine.withLock { $0 = engine }
+        return engine
     }
 
-    func stop() {
-        let currentEngine = activeEngine.withLock { state -> AVAudioEngine? in
-            let existing = state
-            state = nil
-            return existing
-        }
-
-        guard let currentEngine else { return }
-        currentEngine.inputNode.removeTap(onBus: 0)
-        currentEngine.stop()
-        currentEngine.reset()
-    }
-
-    deinit {
-        stop()
+    private static func tearDown(_ engine: AVAudioEngine) {
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+        engine.reset()
     }
 }

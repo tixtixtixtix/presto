@@ -3,7 +3,7 @@
 //  Presto
 //
 
-@_weakLinked import DroppyKit
+import DroppyKit
 import SwiftUI
 
 /// Recognition sub-page: recognition provider switcher and Apple Shortcuts name editor.

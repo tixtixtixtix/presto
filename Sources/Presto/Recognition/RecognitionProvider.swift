@@ -34,9 +34,9 @@ public enum RecognitionProvider: String, CaseIterable, Identifiable, Codable, Se
     public var summary: String {
         switch self {
         case .appleShortcuts:
-            "Uses macOS's built-in Recognize Music shortcut — free, with no API keys required."
+            "Uses macOS's built-in Recognize Music shortcut. Free, with no API keys required."
         case .shazamKit:
-            "Direct native ShazamKit streaming — requires the ShazamKit service enabled on the host app."
+            "Direct native ShazamKit streaming. Requires the ShazamKit service enabled on the host app."
         }
     }
 }

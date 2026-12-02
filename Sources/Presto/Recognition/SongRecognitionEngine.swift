@@ -5,7 +5,7 @@
 
 import Combine
 import CoreAudio
-@_weakLinked import DroppyKit
+import DroppyKit
 import Foundation
 
 /// Active tab inside Presto's shelf widget.
@@ -102,15 +102,13 @@ public final class SongRecognitionEngine: ObservableObject {
     private var activeSessionToken: UUID?
     private var recognitionTask: Task<Void, Never>?
     private var copiedFeedbackTask: Task<Void, Never>?
-    private var youtubeEnrichmentTask: Task<Void, Never>?
-    private var openSongTask: Task<Void, Never>?
 
     public convenience init() {
         let capture = AudioCaptureController()
         self.init(
             audioCapture: capture,
             backends: [
-                .appleShortcuts: ShortcutsRecognitionBackend(audioCapture: capture),
+                .appleShortcuts: ShortcutsRecognitionBackend(),
                 .shazamKit: ShazamKitRecognitionBackend(audioCapture: capture)
             ],
             enrichment: .live
@@ -167,19 +165,23 @@ public final class SongRecognitionEngine: ObservableObject {
         preferences.detach()
         copiedFeedbackTask?.cancel()
         copiedFeedbackTask = nil
-        youtubeEnrichmentTask?.cancel()
-        youtubeEnrichmentTask = nil
-        openSongTask?.cancel()
-        openSongTask = nil
         copiedFeedback = false
         copiedSongID = nil
         updateState(.idle)
         host = nil
     }
 
-    /// Snapshot of current live waveform bars for `DroppyCompactClock` consumers.
-    public func currentWaveformSnapshot() -> [CGFloat] {
-        state.isListening ? audioCapture.snapshotLevels() : AudioLevelMeter.idleLevels
+    /// Snapshot of current waveform bars for `DroppyCompactClock` consumers.
+    /// Uses real audio levels in ShazamKit mode and synthetic listening motion
+    /// in Apple Shortcuts mode without opening audio capture.
+    public func currentWaveformSnapshot(at date: Date = Date()) -> [CGFloat] {
+        guard state.isListening else { return AudioLevelMeter.idleLevels }
+        switch provider {
+        case .shazamKit:
+            return audioCapture.snapshotLevels()
+        case .appleShortcuts:
+            return SyntheticWaveformLevels.levels(at: date.timeIntervalSinceReferenceDate)
+        }
     }
 
     /// Returns the currently bound global shortcut for identifying songs, if any.
@@ -201,6 +203,8 @@ public final class SongRecognitionEngine: ObservableObject {
 
         if newProvider == .appleShortcuts {
             refreshShortcutStatus()
+        } else {
+            shortcutSetup.cancelPendingChecks()
         }
     }
 
@@ -223,10 +227,13 @@ public final class SongRecognitionEngine: ObservableObject {
         shortcutName = resolved
         preferences.write(resolved, forKey: PrestoPreferencesStore.Key.shortcutName)
         host?.feedback.play(.tick)
-        refreshShortcutStatus()
+        if provider == .appleShortcuts {
+            refreshShortcutStatus()
+        }
     }
 
     public func refreshShortcutStatus() {
+        guard provider == .appleShortcuts else { return }
         shortcutSetup.refreshStatus(shortcutName: shortcutName)
     }
 
@@ -252,7 +259,7 @@ public final class SongRecognitionEngine: ObservableObject {
         preferences.writeEnum(mode, forKey: PrestoPreferencesStore.Key.inputMode)
         host?.feedback.play(.tick)
 
-        guard restartIfActive else { return }
+        guard restartIfActive, provider == .shazamKit else { return }
         switch state {
         case .listening:
             applyLiveInputChange(mode: mode)
@@ -276,7 +283,7 @@ public final class SongRecognitionEngine: ObservableObject {
         deviceStore.select(uid: uid, name: name)
         host?.feedback.play(.tick)
 
-        if state.isListening, inputMode == .microphone {
+        if state.isListening, provider == .shazamKit, inputMode == .microphone {
             applyLiveInputChange(mode: .microphone)
         }
     }
@@ -313,7 +320,8 @@ public final class SongRecognitionEngine: ObservableObject {
         waveformState.reset()
         updateState(.listening)
         host?.feedback.play(.tick)
-        host?.log.info("Started listening via \(provider.title) (\(inputMode.title))")
+        let sourceDescription = provider == .appleShortcuts ? "Microphone" : inputMode.title
+        host?.log.info("Started listening via \(provider.title) (\(sourceDescription))")
 
         guard let backend = backends[provider] else {
             finishSession(state: .error(.catalogFailed("Recognition backend unavailable.")), feedback: .failure, token: token)
@@ -323,8 +331,7 @@ public final class SongRecognitionEngine: ObservableObject {
         let context = RecognitionRunContext(
             inputMode: inputMode,
             shortcutName: shortcutName,
-            musicService: musicService,
-            preferredMicrophoneDeviceID: deviceStore.resolvedSelectedDeviceID(),
+            preferredMicrophoneDeviceID: provider == .shazamKit ? deviceStore.resolvedSelectedDeviceID() : nil,
             isShortcutKnownInstalled: shortcutSetup.isShortcutInstalled,
             host: host,
             enrichment: enrichment,
@@ -380,34 +387,11 @@ public final class SongRecognitionEngine: ObservableObject {
     /// Opens the matched track in the selected music service (`Apple Music`,
     /// `Spotify`, or `YouTube Music`).
     public func openSong(_ song: MatchedSong? = nil) {
-        guard let initialTarget = song ?? state.matchedSong ?? lastMatchedSong else { return }
-        let target = historyStore.latestCachedSong(matching: initialTarget, currentMatch: state.matchedSong)
-        let selectedService = musicService
-
-        if let direct = target.directURL(for: selectedService) {
-            openTrackURL(direct)
+        guard let target = song ?? state.matchedSong ?? lastMatchedSong,
+              let url = target.launchURL(for: musicService) else {
             return
         }
-
-        if selectedService == .youtubeMusic, host?.isGranted(.networkClient) ?? false {
-            host?.feedback.play(.tick)
-            openSongTask?.cancel()
-            let pipeline = enrichment
-            openSongTask = Task { @MainActor [weak self] in
-                let enriched = await pipeline.enrichForYouTubeMusic(target)
-                guard let self, !Task.isCancelled else { return }
-                if enriched != target {
-                    self.updateCachedSong(enriched)
-                }
-                if let launchURL = enriched.launchURL(for: selectedService) {
-                    _ = self.host?.workspace.open(launchURL.normalizedMusicWebURL)
-                }
-            }
-            return
-        }
-
-        guard let fallback = target.launchURL(for: selectedService) else { return }
-        openTrackURL(fallback)
+        openTrackURL(url)
     }
 
     /// Copies `"Title - Artist"` to the pasteboard through DroppyKit's workspace service.
@@ -469,37 +453,6 @@ public final class SongRecognitionEngine: ObservableObject {
 
         updateState(.matched(song))
         onMatchFound?(song)
-        prefetchYouTubeMusicLinkIfNeeded(for: song)
-    }
-
-    private func prefetchYouTubeMusicLinkIfNeeded(for song: MatchedSong) {
-        guard musicService == .youtubeMusic,
-              song.youtubeMusicURL == nil,
-              host?.isGranted(.networkClient) ?? false else {
-            return
-        }
-
-        youtubeEnrichmentTask?.cancel()
-        let pipeline = enrichment
-        youtubeEnrichmentTask = Task { @MainActor [weak self] in
-            let enriched = await pipeline.enrichForYouTubeMusic(song)
-            guard let self, !Task.isCancelled, enriched != song else { return }
-            self.updateCachedSong(enriched)
-        }
-    }
-
-    private func updateCachedSong(_ updated: MatchedSong) {
-        if case .matched(let current) = state, current.id == updated.id {
-            state = .matched(updated)
-        }
-        let changes = historyStore.updateCachedSong(updated)
-        syncHistoryProperties()
-        if changes.updatedLast {
-            preferences.write(updated, forKey: PrestoPreferencesStore.Key.lastMatchedSong)
-        }
-        if changes.updatedHistory {
-            preferences.write(historyStore.items, forKey: PrestoPreferencesStore.Key.songHistory)
-        }
     }
 
     private func finishSession(state newState: RecognitionState, feedback: DropletFeedbackCue?, token: UUID?) {
@@ -584,7 +537,11 @@ public final class SongRecognitionEngine: ObservableObject {
             let updated = preferences.readEnum(key, default: provider)
             if updated != provider {
                 provider = updated
-                if updated == .appleShortcuts { refreshShortcutStatus() }
+                if updated == .appleShortcuts {
+                    refreshShortcutStatus()
+                } else {
+                    shortcutSetup.cancelPendingChecks()
+                }
             }
         case PrestoPreferencesStore.Key.musicService:
             let updated = preferences.readEnum(key, default: musicService)
@@ -592,7 +549,9 @@ public final class SongRecognitionEngine: ObservableObject {
         case PrestoPreferencesStore.Key.shortcutName:
             if let saved = preferences.readTrimmedString(key), saved != shortcutName {
                 shortcutName = saved
-                refreshShortcutStatus()
+                if provider == .appleShortcuts {
+                    refreshShortcutStatus()
+                }
             }
         case PrestoPreferencesStore.Key.selectedMicrophoneUID, PrestoPreferencesStore.Key.selectedMicrophoneName:
             deviceStore.syncFromPreferences(

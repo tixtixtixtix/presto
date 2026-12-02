@@ -4,7 +4,7 @@
 //
 
 import Combine
-@_weakLinked import DroppyKit
+import DroppyKit
 import SwiftUI
 
 extension PrestoDroplet: LiveActivityProviding {
@@ -27,11 +27,13 @@ extension PrestoDroplet: LiveActivityProviding {
 
     public func makeCompactTrailing(context: CompactLiveActivityContext) -> AnyView {
         let engine = self.engine
+        let isAmbient = engine.provider == .appleShortcuts
         return AnyView(
             CompactLiveWaveformView(
-                sampleLevels: { [weak engine] in
-                    engine?.currentWaveformSnapshot() ?? AudioLevelMeter.idleLevels
-                }
+                sampleLevels: { [weak engine] now in
+                    engine?.currentWaveformSnapshot(at: now) ?? AudioLevelMeter.idleLevels
+                },
+                isAmbient: isAmbient
             )
         )
     }
@@ -58,7 +60,9 @@ extension PrestoDroplet: LiveActivityProviding {
                     accessibilityTitle: "Listening for song",
                     accessibilityValue: { [weak engine] in
                         guard let engine else { return "" }
-                        return "Listening via \(engine.inputMode.title)"
+                        return engine.provider == .appleShortcuts
+                            ? "Listening via Apple Shortcuts"
+                            : "Listening via \(engine.inputMode.title)"
                     },
                     isInteractive: false,
                     joinsPersistentActivitySet: false,

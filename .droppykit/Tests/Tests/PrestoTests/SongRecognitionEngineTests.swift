@@ -98,20 +98,36 @@ struct SongRecognitionEngineTests {
         #expect(PrestoDroplet.widgetContentHeights(for: .history, historyCount: 12) == (274, 204))
     }
 
-    @Test("RecognizeRowModel maps states consistently across single and split layouts")
+    @Test("RecognizeRowModel maps states consistently across providers and layouts")
     func recognizeRowModelMapping() {
-        let listeningSingle = RecognizeRowModel(
+        let listeningShazam = RecognizeRowModel(
             state: .listening,
+            provider: .shazamKit,
             inputMode: .microphone,
             needsShortcutSetup: false,
             isSplit: false
         )
-        #expect(listeningSingle.showsWaveform)
-        #expect(listeningSingle.action == .stopListening)
-        #expect(!listeningSingle.action.isAccent)
+        #expect(listeningShazam.showsLiveWaveform)
+        #expect(!listeningShazam.showsAmbientWaveform)
+        #expect(listeningShazam.showsAnyWaveform)
+        #expect(listeningShazam.action == .stopListening)
+        #expect(!listeningShazam.action.isAccent)
+
+        let listeningShortcuts = RecognizeRowModel(
+            state: .listening,
+            provider: .appleShortcuts,
+            inputMode: .systemAudio,
+            needsShortcutSetup: false,
+            isSplit: false
+        )
+        #expect(!listeningShortcuts.showsLiveWaveform)
+        #expect(listeningShortcuts.showsAmbientWaveform)
+        #expect(listeningShortcuts.showsAnyWaveform)
+        #expect(listeningShortcuts.subtitle == "Apple Shortcuts · Mic")
 
         let setupSplit = RecognizeRowModel(
             state: .idle,
+            provider: .appleShortcuts,
             inputMode: .systemAudio,
             needsShortcutSetup: true,
             isSplit: true
@@ -121,6 +137,7 @@ struct SongRecognitionEngineTests {
 
         let permError = RecognizeRowModel(
             state: .error(.microphonePermissionDenied),
+            provider: .shazamKit,
             inputMode: .microphone,
             needsShortcutSetup: false,
             isSplit: false

@@ -4,7 +4,7 @@
 //
 
 import Combine
-@_weakLinked import DroppyKit
+import DroppyKit
 import SwiftUI
 
 // MARK: - Principal
@@ -111,7 +111,7 @@ public final class PrestoDroplet: NSObject, ObservableObject, Droplet {
             self?.handleShortcutTrigger()
         }
 
-        host.log.info("Presto activated (input: \(engine.inputMode.title))")
+        host.log.info("Presto activated (provider: \(engine.provider.title))")
     }
 
     public func deactivate() {

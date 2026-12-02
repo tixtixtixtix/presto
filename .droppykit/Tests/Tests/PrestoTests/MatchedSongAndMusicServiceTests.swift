@@ -32,18 +32,16 @@ struct MatchedSongAndMusicServiceTests {
         #expect(yt.absoluteString == "https://music.youtube.com/search?q=Harder")
     }
 
-    @Test("Prefers direct service URLs over search fallback")
+    @Test("Prefers direct Apple Music URL and uses search URLs for Spotify and YouTube Music")
     func directURLPrecedence() throws {
         let appleURL = try #require(URL(string: "https://music.apple.com/us/song/1"))
-        let ytURL = try #require(URL(string: "https://music.youtube.com/watch?v=abc12345"))
         let song = MatchedSong(
             title: "Face to Face",
             artist: "Daft Punk",
-            appleMusicURL: appleURL,
-            youtubeMusicURL: ytURL
+            appleMusicURL: appleURL
         )
         #expect(song.launchURL(for: .appleMusic) == appleURL)
-        #expect(song.launchURL(for: .youtubeMusic) == ytURL)
+        #expect(song.launchURL(for: .youtubeMusic)?.absoluteString == "https://music.youtube.com/search?q=Face%20to%20Face%20Daft%20Punk")
         #expect(song.launchURL(for: .spotify)?.host == "open.spotify.com")
     }
 
