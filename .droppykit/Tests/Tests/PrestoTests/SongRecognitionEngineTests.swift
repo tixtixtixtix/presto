@@ -135,6 +135,18 @@ struct SongRecognitionEngineTests {
         #expect(setupSplit.title == "Setup needed")
         #expect(setupSplit.action == .openSettings)
 
+        let shazamError = RecognizeRowModel(
+            state: .error(.shazamKitNotAuthorized),
+            provider: .shazamKit,
+            inputMode: .microphone,
+            needsShortcutSetup: false,
+            isSplit: false
+        )
+        #expect(shazamError.title == "ShazamKit unavailable")
+        #expect(shazamError.action == .switchToShortcuts)
+        #expect(shazamError.actionTitle == "Use Shortcuts")
+        #expect(shazamError.secondaryAction == .openSettings)
+
         let permError = RecognizeRowModel(
             state: .error(.microphonePermissionDenied),
             provider: .shazamKit,
@@ -144,5 +156,57 @@ struct SongRecognitionEngineTests {
         )
         #expect(permError.action == .openSystemSettings(.microphone))
         #expect(permError.actionTitle == "Settings")
+        #expect(permError.secondaryAction == nil)
+    }
+
+    @Test("Switching to Apple Shortcuts clears ShazamKit authorization error")
+    func switchToAppleShortcutsClearsError() async throws {
+        let shazamMock = MockRecognitionBackend(provider: .shazamKit)
+        shazamMock.nextResult = .failure(RecognitionBackendFailure.error(.shazamKitNotAuthorized))
+        let shortcutsMock = MockRecognitionBackend(provider: .appleShortcuts)
+        let expected = MatchedSong(id: "track-2", title: "Digital Love", artist: "Daft Punk")
+        shortcutsMock.nextResult = .success(.matched(expected))
+
+        let engine = SongRecognitionEngine(backends: [
+            .shazamKit: shazamMock,
+            .appleShortcuts: shortcutsMock
+        ])
+        engine.setProvider(.shazamKit)
+        engine.startListening()
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(engine.state == .error(.shazamKitNotAuthorized))
+
+        engine.switchToAppleShortcuts(startListeningIfReady: false)
+        #expect(engine.provider == .appleShortcuts)
+        #expect(engine.state == .idle)
+
+        // Switching with immediate scan starts listening on Apple Shortcuts right away.
+        engine.setProvider(.shazamKit)
+        engine.startListening()
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(engine.state == .error(.shazamKitNotAuthorized))
+
+        engine.switchToAppleShortcuts(startListeningIfReady: true)
+        #expect(engine.provider == .appleShortcuts)
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(engine.state == .matched(expected))
+    }
+
+    @Test("Setup progress tracks 2 steps without a custom audio permission row")
+    func setupProgressTracksTwoSteps() async throws {
+        let mock = MockRecognitionBackend(provider: .shazamKit)
+        let expected = MatchedSong(id: "track-3", title: "Harder, Better, Faster, Stronger", artist: "Daft Punk")
+        mock.nextResult = .success(.matched(expected))
+
+        let engine = SongRecognitionEngine(backends: [.shazamKit: mock])
+        #expect(SettingsSetupStatusModel.totalStepCount == 2)
+        #expect(SettingsSetupStatusModel.completedStepCount(for: engine) == 0)
+
+        engine.setProvider(.shazamKit)
+        #expect(SettingsSetupStatusModel.completedStepCount(for: engine) == 1)
+
+        engine.startListening()
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(SettingsSetupStatusModel.completedStepCount(for: engine) == 2)
     }
 }

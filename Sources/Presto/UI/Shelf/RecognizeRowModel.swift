@@ -17,6 +17,7 @@ struct RecognizeRowModel: Equatable {
     enum Action: Equatable {
         case startListening
         case stopListening
+        case switchToShortcuts
         case openSettings
         case openSystemSettings(DropletPermission)
 
@@ -32,6 +33,7 @@ struct RecognizeRowModel: Equatable {
     let showsAmbientWaveform: Bool
     let actionTitle: String
     let action: Action
+    let secondaryAction: Action?
 
     var showsAnyWaveform: Bool {
         showsLiveWaveform || showsAmbientWaveform
@@ -57,6 +59,7 @@ struct RecognizeRowModel: Equatable {
             showsAmbientWaveform = provider == .appleShortcuts
             actionTitle = "Stop"
             action = .stopListening
+            secondaryAction = nil
 
         case .matched(let song):
             leading = .artwork(song.artworkURL)
@@ -66,6 +69,7 @@ struct RecognizeRowModel: Equatable {
             showsAmbientWaveform = false
             actionTitle = "Listen"
             action = .startListening
+            secondaryAction = nil
 
         case .noMatch:
             leading = .badge(symbol: "waveform.slash", isMuted: true)
@@ -75,6 +79,7 @@ struct RecognizeRowModel: Equatable {
             showsAmbientWaveform = false
             actionTitle = "Try again"
             action = .startListening
+            secondaryAction = nil
 
         case .error(let error):
             leading = .badge(symbol: error.symbolName, isMuted: true)
@@ -82,15 +87,22 @@ struct RecognizeRowModel: Equatable {
             subtitle = error.message
             showsLiveWaveform = false
             showsAmbientWaveform = false
-            if error.opensDropletSettings {
+            if error.offersSwitchToShortcuts {
+                actionTitle = "Use Shortcuts"
+                action = .switchToShortcuts
+                secondaryAction = .openSettings
+            } else if error.opensDropletSettings {
                 actionTitle = "Set up"
                 action = .openSettings
+                secondaryAction = nil
             } else if let permission = error.permissionToOpen {
                 actionTitle = "Settings"
                 action = .openSystemSettings(permission)
+                secondaryAction = nil
             } else {
                 actionTitle = "Retry"
                 action = .startListening
+                secondaryAction = nil
             }
 
         case .idle:
@@ -102,6 +114,7 @@ struct RecognizeRowModel: Equatable {
                 showsAmbientWaveform = false
                 actionTitle = "Set up"
                 action = .openSettings
+                secondaryAction = nil
             } else {
                 leading = .badge(symbol: "waveform", isMuted: isSplit)
                 title = "Identify a song"
@@ -110,6 +123,7 @@ struct RecognizeRowModel: Equatable {
                 showsAmbientWaveform = false
                 actionTitle = "Listen"
                 action = .startListening
+                secondaryAction = nil
             }
         }
     }

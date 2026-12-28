@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.5] - 2026-12-28
+
+- Dropped the custom Audio access permission row from Setup (Droppy shows Microphone and Screen Recording under What it can do on DroppyKit 1.30.0+) and updated Setup progress to 2 steps.
+- Removed `.bordered` and `.borderedProminent` button style overrides in Command Center so controls inherit Droppy's native style.
+- Added a 1-tap `Use Shortcuts` recovery action with clearer copy when ShazamKit is unavailable, and cleared stale errors when switching recognition providers.
+
 ## [1.0.4] - 2026-12-02
 
 - Raised `minAppVersion` to `17.0.0` for DroppyKit `1.30.0` compatibility and dropped `@_weakLinked` from `DroppyKit` imports so `minAPI` checks are strictly enforced.

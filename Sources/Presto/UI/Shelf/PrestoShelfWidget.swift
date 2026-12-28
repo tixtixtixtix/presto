@@ -323,10 +323,24 @@ struct PrestoShelfWidget: View {
                     .help("Stop listening")
                     .accessibilityLabel("Stop listening")
                 } else {
-                    Button(model.actionTitle) {
-                        perform(model.action)
+                    HStack(spacing: metrics.controlSpacing) {
+                        if let secondary = model.secondaryAction {
+                            Button {
+                                perform(secondary)
+                            } label: {
+                                Image(systemName: "gearshape")
+                            }
+                            .help("Open Presto settings")
+                            .accessibilityLabel("Open Presto settings")
+                        }
+
+                        Button(model.actionTitle) {
+                            withAnimation(DroppyAnimation.state) {
+                                perform(model.action)
+                            }
+                        }
+                        .buttonStyle(DroppyWashButtonStyle(tone: .accent(PrestoPalette.blue)))
                     }
-                    .buttonStyle(DroppyWashButtonStyle(tone: .accent(PrestoPalette.blue)))
                 }
             }
         }
@@ -341,6 +355,8 @@ struct PrestoShelfWidget: View {
             onStartInPill()
         case .stopListening:
             engine.cancelListening()
+        case .switchToShortcuts:
+            engine.switchToAppleShortcuts(startListeningIfReady: false)
         case .openSettings:
             onOpenSettings()
         case .openSystemSettings(let permission):

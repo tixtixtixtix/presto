@@ -143,7 +143,7 @@ public enum RecognitionError: Equatable, Sendable {
         case .systemAudioPermissionDenied: "System audio access needed"
         case .systemAudioUnavailable: "System audio unavailable"
         case .captureFailed: "Audio capture failed"
-        case .shazamKitNotAuthorized: "ShazamKit not authorized"
+        case .shazamKitNotAuthorized: "ShazamKit unavailable"
         case .catalogFailed: "Recognition failed"
         }
     }
@@ -163,7 +163,7 @@ public enum RecognitionError: Equatable, Sendable {
         case .captureFailed(let detail):
             detail
         case .shazamKitNotAuthorized:
-            "Host app needs ShazamKit enabled, or switch to Apple Shortcuts in settings."
+            "ShazamKit isn't available in this Droppy build. Switch to Apple Shortcuts."
         case .catalogFailed(let detail):
             detail
         }
@@ -199,6 +199,11 @@ public enum RecognitionError: Equatable, Sendable {
 
     public var offersOpenShortcutsApp: Bool {
         if case .shortcutSetupRequired = self { return true }
+        return false
+    }
+
+    public var offersSwitchToShortcuts: Bool {
+        if case .shazamKitNotAuthorized = self { return true }
         return false
     }
 }

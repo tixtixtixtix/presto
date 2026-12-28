@@ -97,6 +97,7 @@ struct PrestoSettingsActionButton: View {
 struct PrestoSetupStatusBadge: View {
     let isCheckingInitial: Bool
     let completedStepCount: Int
+    var totalStepCount: Int = SettingsSetupStatusModel.totalStepCount
 
     var body: some View {
         if isCheckingInitial {
@@ -107,7 +108,7 @@ struct PrestoSetupStatusBadge: View {
                     .font(.body)
                     .foregroundStyle(.secondary)
             }
-        } else if completedStepCount == 3 {
+        } else if completedStepCount >= totalStepCount {
             HStack(spacing: 6) {
                 PrestoSealCheckmark(size: 17)
                 Text("Done")
@@ -119,7 +120,7 @@ struct PrestoSetupStatusBadge: View {
                 Image(systemName: "checkmark.seal")
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(.secondary)
-                Text("\(completedStepCount) of 3")
+                Text("\(completedStepCount) of \(totalStepCount)")
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()

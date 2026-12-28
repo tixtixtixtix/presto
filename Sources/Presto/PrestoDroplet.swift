@@ -453,7 +453,7 @@ extension PrestoDroplet: SettingsPagesProviding {
         [
             SettingsSearchEntry(
                 title: "Setup",
-                keywords: ["setup", "tutorial", "guide", "install", "manual", "permissions", "shortcut", "free", "recognize music", "music service", "apple music", "spotify", "youtube music"]
+                keywords: ["setup", "tutorial", "guide", "install", "manual", "shortcut", "free", "recognize music", "music service", "apple music", "spotify", "youtube music"]
             ),
             SettingsSearchEntry(
                 title: "Recognition",

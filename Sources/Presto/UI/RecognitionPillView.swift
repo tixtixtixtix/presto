@@ -185,6 +185,18 @@ struct RecognitionPillView: View {
                         onDismiss()
                         onOpenSettings()
                     }
+                } else if error.offersSwitchToShortcuts {
+                    compactActionButton(
+                        title: "Use Shortcuts",
+                        systemImage: "square.2.layers.3d",
+                        tone: .accent(PrestoPalette.blue)
+                    ) {
+                        engine.switchToAppleShortcuts(startListeningIfReady: true)
+                    }
+                    compactActionButton(title: "Settings", systemImage: "gearshape", tone: .neutral) {
+                        onDismiss()
+                        onOpenSettings()
+                    }
                 } else if error.opensDropletSettings {
                     compactActionButton(
                         title: "Open settings",
@@ -221,7 +233,14 @@ struct RecognitionPillView: View {
                 }
             }
         } trailing: {
-            retryAndDismissControls
+            if error.offersSwitchToShortcuts {
+                cancelCircleButton(tone: .neutral) {
+                    engine.resetToIdle()
+                    onDismiss()
+                }
+            } else {
+                retryAndDismissControls
+            }
         }
     }
 

@@ -30,7 +30,7 @@ You can rename the shortcut in Presto's Settings or switch the recognition servi
 
 ## Settings
 
-- **Setup:** Step-by-step checklist for adding the macOS shortcut, checking ShazamKit audio permissions, running a live test scan, and choosing your preferred music service (**Apple Music**, **Spotify**, or **YouTube Music**).
+- **Setup:** Step-by-step checklist for adding the macOS shortcut, running a live test scan, and choosing your preferred music service (**Apple Music**, **Spotify**, or **YouTube Music**).
 - **Recognition:** Choose between **Apple Shortcuts (free)** and **Apple ShazamKit**, and customize the shortcut name.
 - **Input:** Applies to **Apple ShazamKit** only. Choose whether ShazamKit defaults to **Microphone** or **System audio**, and pick a specific connected microphone (or follow macOS's system default). Apple Shortcuts always listens through macOS's default microphone.
 - **Shortcuts:** View your currently bound global hotkey and jump to Droppy's Shortcuts page to configure it.

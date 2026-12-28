@@ -18,7 +18,6 @@ struct PrestoSettingsView: View {
     let onOpenSettingsPage: (PrestoSettingsArea) -> Bool
 
     @Environment(\.dropletSettingsPageOpener) private var pageOpener
-    @State private var setupStatus = SettingsSetupStatusModel()
 
     var body: some View {
         DropletSettingsPane {
@@ -26,7 +25,6 @@ struct PrestoSettingsView: View {
                 PrestoSettingsAreaBody(
                     area: fallbackArea,
                     engine: engine,
-                    setupStatus: setupStatus,
                     showsInlineBackButton: true,
                     onBack: {
                         withAnimation(DroppyAnimation.panelSlide) {
@@ -46,7 +44,7 @@ struct PrestoSettingsView: View {
                             if area == .setup {
                                 PrestoSetupStatusBadge(
                                     isCheckingInitial: engine.provider == .appleShortcuts && engine.isCheckingShortcut && !engine.hasCheckedShortcut,
-                                    completedStepCount: setupStatus.completedStepCount(for: engine)
+                                    completedStepCount: SettingsSetupStatusModel.completedStepCount(for: engine)
                                 )
                             }
                         } action: {
@@ -76,7 +74,6 @@ struct PrestoSettingsView: View {
     }
 
     private func refreshOverview() {
-        setupStatus.refreshPermissions(from: engine)
         if engine.provider == .appleShortcuts {
             engine.refreshShortcutStatus()
         }
@@ -90,14 +87,11 @@ struct PrestoSettingsSubpageView: View {
     let onOpenShortcuts: () -> Void
     let onTestRecognition: () -> Void
 
-    @State private var setupStatus = SettingsSetupStatusModel()
-
     var body: some View {
         DropletSettingsPage {
             PrestoSettingsAreaBody(
                 area: area,
                 engine: engine,
-                setupStatus: setupStatus,
                 showsInlineBackButton: false,
                 onBack: {},
                 onOpenShortcuts: onOpenShortcuts,
@@ -110,7 +104,6 @@ struct PrestoSettingsSubpageView: View {
 private struct PrestoSettingsAreaBody: View {
     let area: PrestoSettingsArea
     @ObservedObject var engine: SongRecognitionEngine
-    let setupStatus: SettingsSetupStatusModel
     let showsInlineBackButton: Bool
     let onBack: () -> Void
     let onOpenShortcuts: () -> Void
@@ -124,7 +117,6 @@ private struct PrestoSettingsAreaBody: View {
             case .setup:
                 SetupSettingsPage(
                     engine: engine,
-                    setupStatus: setupStatus,
                     showsInlineBackButton: showsInlineBackButton,
                     onBack: onBack,
                     onTestRecognition: onTestRecognition
@@ -157,7 +149,6 @@ private struct PrestoSettingsAreaBody: View {
     }
 
     private func refreshSubpage() {
-        setupStatus.refreshPermissions(from: engine)
         currentIdentifyShortcut = engine.currentIdentifySongShortcut()
         engine.refreshMicrophones()
         if engine.provider == .appleShortcuts {

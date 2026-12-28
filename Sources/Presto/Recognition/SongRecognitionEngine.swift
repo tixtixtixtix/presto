@@ -196,6 +196,10 @@ public final class SongRecognitionEngine: ObservableObject {
         guard newProvider != provider else { return }
         if state.isListening {
             cancelListening()
+        } else if case .error = state {
+            updateState(.idle)
+        } else if case .noMatch = state {
+            updateState(.idle)
         }
         provider = newProvider
         preferences.writeEnum(newProvider, forKey: PrestoPreferencesStore.Key.provider)
@@ -205,6 +209,22 @@ public final class SongRecognitionEngine: ObservableObject {
             refreshShortcutStatus()
         } else {
             shortcutSetup.cancelPendingChecks()
+        }
+    }
+
+    /// Switches to Apple Shortcuts, clearing any ShazamKit error state and
+    /// optionally starting a recognition pass immediately.
+    public func switchToAppleShortcuts(startListeningIfReady: Bool = false) {
+        if provider != .appleShortcuts {
+            setProvider(.appleShortcuts)
+        } else if case .error = state {
+            updateState(.idle)
+        } else if case .noMatch = state {
+            updateState(.idle)
+        }
+
+        if startListeningIfReady {
+            startListening()
         }
     }
 
@@ -424,16 +444,6 @@ public final class SongRecognitionEngine: ObservableObject {
         host?.feedback.play(.tick)
     }
 
-    public func permissionStatus(for mode: AudioInputMode) -> DropletPermissionStatus {
-        guard let host else { return .notDetermined }
-        return host.permissions.status(for: mode == .microphone ? .microphone : .screenCapture)
-    }
-
-    public func requestPermission(for mode: AudioInputMode) async -> DropletPermissionStatus {
-        guard let host else { return .unavailable }
-        return await host.permissions.request(mode == .microphone ? .microphone : .screenCapture)
-    }
-
     public func openSystemSettings(for permission: DropletPermission) {
         host?.permissions.openSystemSettings(for: permission)
     }
@@ -536,6 +546,13 @@ public final class SongRecognitionEngine: ObservableObject {
         case PrestoPreferencesStore.Key.provider:
             let updated = preferences.readEnum(key, default: provider)
             if updated != provider {
+                if state.isListening {
+                    cancelListening()
+                } else if case .error = state {
+                    updateState(.idle)
+                } else if case .noMatch = state {
+                    updateState(.idle)
+                }
                 provider = updated
                 if updated == .appleShortcuts {
                     refreshShortcutStatus()

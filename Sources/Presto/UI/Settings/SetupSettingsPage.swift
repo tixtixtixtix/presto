@@ -6,17 +6,16 @@
 import DroppyKit
 import SwiftUI
 
-/// Setup sub-page: 3-step onboarding checklist, preferred music service picker,
+/// Setup sub-page: 2-step onboarding checklist, preferred music service picker,
 /// and manual Apple Shortcuts guide.
 struct SetupSettingsPage: View {
     @ObservedObject var engine: SongRecognitionEngine
-    let setupStatus: SettingsSetupStatusModel
     let showsInlineBackButton: Bool
     let onBack: () -> Void
     let onTestRecognition: () -> Void
 
     private var isShortcutStepComplete: Bool {
-        setupStatus.isShortcutStepComplete(for: engine)
+        SettingsSetupStatusModel.isShortcutStepComplete(for: engine)
     }
 
     var body: some View {
@@ -99,7 +98,7 @@ struct SetupSettingsPage: View {
                 Spacer(minLength: 8)
                 PrestoSetupStatusBadge(
                     isCheckingInitial: engine.provider == .appleShortcuts && engine.isCheckingShortcut && !engine.hasCheckedShortcut,
-                    completedStepCount: setupStatus.completedStepCount(for: engine)
+                    completedStepCount: SettingsSetupStatusModel.completedStepCount(for: engine)
                 )
             }
             .prestoSettingsRowInsets(extraVertical: 2)
@@ -158,15 +157,6 @@ struct SetupSettingsPage: View {
             .prestoSettingsRowInsets(extraVertical: 3)
 
             PrestoSetupStepRow(
-                completed: setupStatus.isAudioPermissionStepComplete(for: engine),
-                title: "Audio access",
-                infoTip: "Required for Apple ShazamKit (Microphone or Screen and system audio). Apple Shortcuts listens directly through your Mac's default microphone."
-            ) {
-                setupPermissionsStepButton
-            }
-            .prestoSettingsRowInsets(extraVertical: 3)
-
-            PrestoSetupStepRow(
                 completed: engine.lastMatchedSong != nil,
                 title: "Test",
                 infoTip: "Play any song aloud or on your Mac, then run a live test scan to watch the notch pill identify it."
@@ -187,31 +177,6 @@ struct SetupSettingsPage: View {
                 }
             }
             .prestoSettingsRowInsets(extraVertical: 3)
-        }
-    }
-
-    @ViewBuilder
-    private var setupPermissionsStepButton: some View {
-        if engine.provider == .appleShortcuts {
-            Text("ShazamKit only")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        } else if setupStatus.isAudioPermissionReady {
-            PrestoSettingsActionButton(title: "Check", systemImage: "checkmark.shield.fill") {
-                setupStatus.refreshPermissions(from: engine)
-            }
-        } else if setupStatus.microphoneStatus == .notDetermined || setupStatus.systemAudioStatus == .notDetermined {
-            let targetMode: AudioInputMode = (setupStatus.microphoneStatus == .notDetermined) ? .microphone : .systemAudio
-            PrestoSettingsActionButton(title: "Allow", systemImage: "hand.raised.fill") {
-                Task { @MainActor in
-                    let updated = await engine.requestPermission(for: targetMode)
-                    setupStatus.updateStatus(updated, for: targetMode)
-                }
-            }
-        } else {
-            PrestoSettingsActionButton(title: "Settings", systemImage: "gearshape.fill") {
-                engine.openSystemSettings(for: .microphone)
-            }
         }
     }
 

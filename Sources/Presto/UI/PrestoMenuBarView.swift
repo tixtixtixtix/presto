@@ -34,19 +34,21 @@ struct PrestoMenuBarView: View {
                     Button("Stop") {
                         engine.cancelListening()
                     }
-                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                } else if case .error(let error) = engine.state, error.offersSwitchToShortcuts {
+                    Button("Use Shortcuts") {
+                        engine.switchToAppleShortcuts(startListeningIfReady: false)
+                    }
                     .controlSize(.small)
                 } else if engine.needsShortcutSetup {
                     Button("Set up") {
                         onOpenSettings()
                     }
-                    .buttonStyle(.borderedProminent)
                     .controlSize(.small)
                 } else {
                     Button("Listen") {
                         onStartInPill()
                     }
-                    .buttonStyle(.borderedProminent)
                     .controlSize(.small)
                 }
             }
@@ -75,7 +77,6 @@ struct PrestoMenuBarView: View {
                             }
                             .font(.system(size: 11, weight: .medium))
                         }
-                        .buttonStyle(.bordered)
                         .controlSize(.mini)
                     } else {
                         AmbientListeningWaveformView(
@@ -151,7 +152,6 @@ struct PrestoMenuBarView: View {
                                 .font(.system(size: 11, weight: .medium))
                                 .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.bordered)
                         .tint(engine.inputMode == mode ? PrestoPalette.blue : nil)
                         .controlSize(.small)
                     }
@@ -168,7 +168,6 @@ struct PrestoMenuBarView: View {
                 } label: {
                     Image(systemName: "gearshape")
                 }
-                .buttonStyle(.bordered)
                 .controlSize(.small)
                 .help("Open Presto settings")
             }
